@@ -562,12 +562,13 @@ export class SensorManager {
     this.lastMotionAt = now;
 
     const shown = normalizeScreenXY(lin.x, lin.y, this._getScreenAngle());
-    const k = 0.45;
+    const k = 0.55;
+    const kw = 0.78; // Menos amortiguación en el eje vertical para captar picos breves de sacudida
     const f = this.filteredAccel;
     const fx = f.x + k * (shown.x - f.x);
     const fy = f.y + k * (shown.y - f.y);
     const fz = f.z + k * (lin.z - f.z);
-    const fw = f.worldVertical + k * (worldVertical - f.worldVertical);
+    const fw = f.worldVertical + kw * (worldVertical - f.worldVertical);
 
     // Suprimir micro-vibraciones en reposo (< 0.30 m/s²) sin afectar sacudidas reales (≥ 5 m/s²)
     this.filteredAccel = {

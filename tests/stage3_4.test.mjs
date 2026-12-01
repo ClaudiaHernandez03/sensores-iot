@@ -629,17 +629,32 @@ test('STB-02 eje dominante evita falsos conflictos por ligera inclinación natur
   assert.equal(conf.activeCommand, null);
 });
 
-test('STB-03 inclinación rápida (rotationRateDegS > 80°/s) NO dispara sacudida falsa', () => {
+test('STB-03 giro extremo (> 220°/s) rechaza sacudida falsa, pero flexión natural (140°/s) sí permite sacudida', () => {
   const se = new ShakeEngine();
-  const r = se.evaluate({
+  const rejected = se.evaluate({
     acceleration: { worldVertical: 7.5 },
     hasSignal: true,
     nowMs: 100,
+    rotationRateDegS: 260
+  });
+  assert.equal(rejected.rotationRejected, true);
+  assert.equal(rejected.recognizing, false);
+
+  const acceptedStart = se.evaluate({
+    acceleration: { worldVertical: 7.5 },
+    hasSignal: true,
+    nowMs: 200,
     rotationRateDegS: 140
   });
-  assert.equal(r.rotationRejected, true);
-  assert.equal(r.recognizing, false);
-  assert.equal(r.detected, false);
+  assert.equal(acceptedStart.recognizing, true);
+  const acceptedEnd = se.evaluate({
+    acceleration: { worldVertical: -7.5 },
+    hasSignal: true,
+    nowMs: 340,
+    rotationRateDegS: 140
+  });
+  assert.equal(acceptedEnd.detected, true);
+  assert.equal(acceptedEnd.activeCommand.codigo, 1);
 });
 
 test('STB-04 eventos puros de orientación NO re-evalúan aceleración vieja en ShakeEngine', async () => {

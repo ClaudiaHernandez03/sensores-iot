@@ -1,4 +1,4 @@
-/* Práctica 5.2 · Electrónica Sensorial para IoT — Estilos móvil-first */
+/* Práctica 5.2 · Electrónica Sensorial para IoT — 1 sola pantalla responsiva sin scroll (100dvh) */
 :root {
   color-scheme: dark;
   --bg-obsidian: #09070e;
@@ -12,9 +12,17 @@
   box-sizing: border-box;
 }
 
+html,
 body {
   margin: 0;
-  min-height: 100dvh;
+  padding: 0;
+  height: 100dvh;
+  width: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
   display: flex;
   flex-direction: column;
   background: radial-gradient(circle at top, #181028 0%, var(--bg-obsidian) 65%);
@@ -22,31 +30,52 @@ body {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
-main#app {
-  flex: 1 0 auto;
-}
-
 .app-header,
 .app-footer {
-  background-color: rgba(12, 9, 19, 0.92);
+  flex: 0 0 auto;
+  background-color: rgba(12, 9, 19, 0.94);
+}
+
+.app-title {
+  font-size: 0.85rem;
+}
+
+.app-subtitle,
+.xsmall {
+  font-size: 0.68rem;
+}
+
+.app-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.35rem 0.5rem;
 }
 
 .app-card {
   background-color: var(--bg-card);
   border: 1px solid var(--border-card);
-  border-radius: 0.75rem;
+  border-radius: 0.6rem;
 }
 
-.app-card .card-header {
-  background-color: rgba(168, 85, 247, 0.08);
-  border-bottom: 1px solid var(--border-card);
+.mode-bar {
+  flex: 0 0 auto;
+}
+
+.panel-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #e9d5ff;
 }
 
 .badge-group {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  font-size: 0.78rem;
+  gap: 0.2rem;
+  font-size: 0.68rem;
 }
 
 .badge-group .label {
@@ -54,49 +83,101 @@ main#app {
   font-weight: 600;
 }
 
-/* Escenario 3D del teléfono */
-.phone-stage {
-  width: 116px;
-  height: 116px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  perspective: 360px;
+.badge {
+  font-size: 0.66rem;
+  padding: 0.22em 0.45em;
 }
 
-.phone-body {
-  width: 58px;
-  height: 98px;
-  border-radius: 11px;
-  border: 2px solid var(--accent-purple);
-  background: linear-gradient(160deg, #25193f 0%, #0d0917 100%);
-  box-shadow: 0 0 18px var(--accent-glow);
+/* Grid principal: 2 columnas en escritorio, compacto vertical en móvil sin scroll */
+.workspace-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: auto 1fr;
+  gap: 0.35rem;
+}
+
+@media (min-width: 900px) {
+  .workspace-grid {
+    grid-template-columns: 5fr 7fr;
+    grid-template-rows: 1fr;
+  }
+}
+
+.sensor-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 0;
+}
+
+.control-column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Visualización teléfono + brújula */
+.visual-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.visual-cell {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 5px;
+  justify-content: center;
+}
+
+.phone-stage {
+  width: 68px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 260px;
+}
+
+.phone-body {
+  width: 38px;
+  height: 62px;
+  border-radius: 7px;
+  border: 2px solid var(--accent-purple);
+  background: linear-gradient(160deg, #25193f 0%, #0d0917 100%);
+  box-shadow: 0 0 12px var(--accent-glow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 3px;
   transition: transform 60ms linear;
   transform-style: preserve-3d;
 }
 
 .phone-notch {
-  width: 18px;
-  height: 3px;
+  width: 12px;
+  height: 2px;
   border-radius: 99px;
   background-color: #c084fc;
-  margin-bottom: 5px;
+  margin-bottom: 2px;
 }
 
 .phone-screen {
   flex: 1;
   width: 100%;
-  border-radius: 6px;
+  border-radius: 4px;
   background-color: rgba(9, 7, 14, 0.75);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-around;
-  font-size: 0.62rem;
+  font-size: 0.5rem;
   font-weight: 700;
 }
 
@@ -105,80 +186,98 @@ main#app {
 .axis-z { color: #c084fc; }
 
 /* Brújula relativa */
-.compass-ring {
-  fill: #0d0917;
-  stroke: #4c1d95;
-  stroke-width: 2.5;
-}
-
-.compass-tick {
-  stroke: #a855f7;
-  stroke-width: 2;
-}
-
-.compass-label {
-  fill: #e9d5ff;
-  font-size: 10px;
-  font-weight: 700;
-}
-
+.compass-ring { fill: #0d0917; stroke: #4c1d95; stroke-width: 2.5; }
+.compass-tick { stroke: #a855f7; stroke-width: 2; }
+.compass-label { fill: #e9d5ff; font-size: 11px; font-weight: 700; }
 .needle-north { fill: #ef4444; }
 .needle-south { fill: #64748b; }
 .needle-pivot { fill: #f8fafc; }
 
-/* Lámpara neutral */
 .neutral-lamp {
-  width: 11px;
-  height: 11px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   display: inline-block;
 }
+.neutral-lamp.is-neutral { background-color: #22c55e; box-shadow: 0 0 6px #22c55e; }
+.neutral-lamp.is-active { background-color: #f59e0b; box-shadow: 0 0 6px #f59e0b; }
+.neutral-lamp.is-nosignal { background-color: #64748b; }
 
-.neutral-lamp.is-neutral {
-  background-color: #22c55e;
-  box-shadow: 0 0 8px #22c55e;
+/* Métricas compactas */
+.metrics-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.25rem;
+  text-align: center;
 }
 
-.neutral-lamp.is-active {
-  background-color: #f59e0b;
-  box-shadow: 0 0 8px #f59e0b;
+.metrics-row-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.25rem;
+  text-align: center;
 }
 
-.neutral-lamp.is-nosignal {
-  background-color: #64748b;
-}
-
-/* Métricas y trazabilidad */
 .metric-box,
 .trace-box {
   background-color: rgba(9, 7, 14, 0.65);
   border: 1px solid rgba(168, 85, 247, 0.22);
-  border-radius: 0.5rem;
-  padding: 0.45rem 0.55rem;
-  height: 100%;
+  border-radius: 0.4rem;
+  padding: 0.22rem 0.35rem;
+  min-width: 0;
 }
 
 .metric-label,
 .trace-label {
   display: block;
-  font-size: 0.7rem;
+  font-size: 0.62rem;
   color: #a78bfa;
+  line-height: 1.1;
 }
 
 .metric-value {
-  font-size: 0.95rem;
+  font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
 }
 
 .metric-value.small-val {
-  font-size: 0.8rem;
+  font-size: 0.68rem;
 }
 
-/* Botón de habilitación mantenida */
+.raw-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+}
+
+.raw-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.25rem;
+  font-size: 0.64rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.raw-line .metric-label {
+  display: inline;
+  flex: 0 0 auto;
+}
+
+/* Botones principales */
+.hold-stop-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 0.35rem;
+}
+
 .btn-hold {
   background-color: #1e1b4b;
   border: 2px solid #818cf8;
   color: #e0e7ff;
+  font-size: 0.78rem;
+  padding: 0.55rem 0.4rem;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -194,28 +293,77 @@ main#app {
   background-color: #15803d;
   border-color: #4ade80;
   color: #ffffff;
-  box-shadow: 0 0 16px rgba(74, 222, 128, 0.45);
+  box-shadow: 0 0 14px rgba(74, 222, 128, 0.5);
 }
 
 .btn-stop {
+  font-size: 0.78rem;
+  padding: 0.55rem 0.4rem;
   touch-action: manipulation;
-  box-shadow: 0 0 14px rgba(239, 68, 68, 0.35);
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.35);
 }
 
-/* Consola */
+.manual-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.25rem;
+}
+
+.manual-row .btn {
+  font-size: 0.68rem;
+  padding: 0.25rem 0.2rem;
+}
+
+/* Trazabilidad */
+.trace-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  font-size: 0.72rem;
+}
+
+/* Simulador escritorio */
+.sim-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.sim-grid .btn {
+  font-size: 0.68rem;
+  padding: 0.2rem;
+}
+
+/* Consola (único contenedor con scroll interno) */
+.console-card {
+  flex: 1 1 50px;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.console-header {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--border-card);
+  background-color: rgba(168, 85, 247, 0.08);
+}
+
 .console-log {
-  height: 170px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  padding: 0.6rem 0.75rem;
+  padding: 0.3rem 0.5rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.78rem;
+  font-size: 0.68rem;
   background-color: #07050c;
-  border-bottom-left-radius: 0.75rem;
-  border-bottom-right-radius: 0.75rem;
+  border-bottom-left-radius: 0.6rem;
+  border-bottom-right-radius: 0.6rem;
 }
 
 .log-line {
-  line-height: 1.4;
+  line-height: 1.3;
   word-break: break-word;
 }
 
