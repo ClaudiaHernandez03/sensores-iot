@@ -1,0 +1,38 @@
+# Dependencias y entornos
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# Editores e IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Sistema operativo (Windows / macOS)
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.temp
+*.log
+
+# Credenciales, claves y secretos (nunca versionar)
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*.p12
+
+# Respaldos y volcados de base de datos
+*.sql
+*.bak
+*.dump
+*.zip
+
+# Reportes personales o entregables binarios locales
+*.pdf
+*.doc
+*.docx
+Reporte*
