@@ -218,7 +218,11 @@ export class UiManager {
 
   renderReading(reading) {
     const o = reading?.orientation || {};
+    const relRaw = reading?.relativeRaw || {};
+    const raw = reading?.rawOrientation || null;
+    const neu = reading?.neutralOrientation || null;
     const a = reading?.acceleration || {};
+
     this.setText('val-alpha', formatDeg(o.alpha));
     this.setText('val-beta', formatDeg(o.beta));
     this.setText('val-gamma', formatDeg(o.gamma));
@@ -227,13 +231,40 @@ export class UiManager {
     this.setText('val-az', formatAccel(a.z));
     this.setText('val-vert', formatAccel(a.worldVertical));
 
-    let cal = 'Sin calibrar';
-    if (reading?.isCalibrated) cal = reading.isSimulated ? 'Calibrado (simulado)' : 'Calibrado';
-    this.setText('val-cal', cal);
+    if (reading?.isSimulated) {
+      this.setText('val-raw-ori', 'Simulado (sin sensor físico)');
+    } else if (raw && Number.isFinite(raw.alpha)) {
+      this.setText('val-raw-ori', `${formatDeg(raw.alpha)} / ${formatDeg(raw.beta)} / ${formatDeg(raw.gamma)}`);
+    } else {
+      this.setText('val-raw-ori', 'Sin lectura física');
+    }
+
+    if (neu && Number.isFinite(neu.alpha)) {
+      const tag = reading?.isSimulated ? ' (sim)' : '';
+      this.setText('val-neutral-ori', `${formatDeg(neu.alpha)} / ${formatDeg(neu.beta)} / ${formatDeg(neu.gamma)}${tag}`);
+    } else {
+      this.setText('val-neutral-ori', 'Sin calibrar');
+    }
+
+    if (reading?.isCalibrated && Number.isFinite(relRaw.alpha)) {
+      this.setText('val-rel-raw', `${formatDeg(relRaw.alpha)} / ${formatDeg(relRaw.beta)} / ${formatDeg(relRaw.gamma)}`);
+    } else {
+      this.setText('val-rel-raw', '—');
+    }
+
+    if (reading?.isCalibrated) {
+      if (reading.isSimulated || reading.calibrationMode === 'SIMULATED') {
+        this.setBadge('val-cal', 'info', 'Calibrado (simulado)');
+      } else {
+        this.setBadge('val-cal', 'ok', 'Calibrado (físico)');
+      }
+    } else {
+      this.setBadge('val-cal', 'unknown', 'Sin calibrar');
+    }
 
     const phone = this.el('phone-body');
     if (phone && reading?.isCalibrated && reading.hasSignal) {
-      phone.style.transform = `rotateX(${(-o.beta).toFixed(1)}deg) rotateY(${o.gamma.toFixed(1)}deg) rotateZ(${o.alpha.toFixed(1)}deg)`;
+      phone.style.transform = `rotateX(${(-o.beta).toFixed(1)}deg) rotateY(${o.gamma.toFixed(1)}deg) rotateZ(${(-o.alpha).toFixed(1)}deg)`;
     }
     const needle = this.el('compass-needle');
     if (needle && reading?.isCalibrated && Number.isFinite(o.alpha)) {
@@ -254,6 +285,12 @@ export class UiManager {
     else if (evaluation.hasSignal) neutralText = evaluation.isNeutral ? 'Neutral' : 'Fuera de neutral';
     this.setText('neutral-text', neutralText);
     this.setText('val-gesture', evaluation.gesture || '—');
+
+    const axis = evaluation.dominantAxis || '—';
+    const axisLevel = axis === 'CONFLICTO' || axis === 'INVALIDO'
+      ? 'error'
+      : (axis === 'NEUTRAL' ? 'ok' : (axis === 'SIN_SENAL' ? 'unknown' : 'info'));
+    this.setBadge('val-axis', axisLevel, axis);
   }
 
   setCommand(text) {

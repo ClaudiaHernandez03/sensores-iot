@@ -100,6 +100,7 @@ export class OrientationEngine {
       invalid: false,
       isNeutral: false,
       conflict: false,
+      dominantAxis: 'SIN_SENAL',
       gesture: GESTURES.NO_SIGNAL,
       activeCommand: null,
       directions: { beta: 0, gamma: 0, alpha: 0 },
@@ -114,14 +115,18 @@ export class OrientationEngine {
     const { alpha, beta, gamma } = orientation || {};
     if (![alpha, beta, gamma].every((v) => typeof v === 'number' && Number.isFinite(v))) {
       this.reset();
-      return { ...base, invalid: true, gesture: GESTURES.INVALID };
+      return { ...base, invalid: true, dominantAxis: 'INVALIDO', gesture: GESTURES.INVALID };
     }
 
     const t = this.thresholds;
+    const dzBeta = t.BETA_DEADZONE_DEG ?? t.TRACKS_DEADZONE_DEG;
+    const dzGamma = t.GAMMA_DEADZONE_DEG ?? t.TRACKS_DEADZONE_DEG;
+    const dzAlpha = t.ALPHA_DEADZONE_DEG ?? t.CABIN_DEADZONE_DEG;
+
     this.directions = {
-      beta: updateDirection(this.directions.beta, beta * this.signs.beta, t.TRACKS_DEADZONE_DEG, this.hysteresisDeg),
-      gamma: updateDirection(this.directions.gamma, gamma * this.signs.gamma, t.TRACKS_DEADZONE_DEG, this.hysteresisDeg),
-      alpha: updateDirection(this.directions.alpha, alpha * this.signs.alpha, t.CABIN_DEADZONE_DEG, this.hysteresisDeg)
+      beta: updateDirection(this.directions.beta, beta * this.signs.beta, dzBeta, this.hysteresisDeg),
+      gamma: updateDirection(this.directions.gamma, gamma * this.signs.gamma, dzGamma, this.hysteresisDeg),
+      alpha: updateDirection(this.directions.alpha, alpha * this.signs.alpha, dzAlpha, this.hysteresisDeg)
     };
 
     const d = this.directions;
@@ -134,21 +139,18 @@ export class OrientationEngine {
     };
 
     if (activeKeys.length === 0) {
-      return { ...result, isNeutral: true, gesture: GESTURES.NEUTRAL };
+      return { ...result, isNeutral: true, dominantAxis: 'NEUTRAL', gesture: GESTURES.NEUTRAL };
     }
 
-    // Varios ejes fuera de zona muerta: el movimiento natural de la mano siempre “se escapa”
-    // un poco a otro eje. Domina el eje cuya magnitud (en múltiplos de su zona muerta) supera
-    // `dominanceRatio` veces a la del segundo; si son comparables, es un conflicto real => STOP.
     let axis = activeKeys[0];
     if (activeKeys.length > 1) {
-      const deadzoneOf = (key) => (key === 'alpha' ? t.CABIN_DEADZONE_DEG : t.TRACKS_DEADZONE_DEG);
+      const deadzoneOf = (key) => (key === 'alpha' ? dzAlpha : (key === 'gamma' ? dzGamma : dzBeta));
       const magnitude = (key) => Math.abs({ alpha, beta, gamma }[key]) / deadzoneOf(key);
       const ranked = activeKeys
         .map((key) => ({ key, m: magnitude(key) }))
         .sort((a, b) => b.m - a.m);
       if (ranked[0].m < this.dominanceRatio * ranked[1].m) {
-        return { ...result, conflict: true, gesture: GESTURES.CONFLICT };
+        return { ...result, conflict: true, dominantAxis: 'CONFLICTO', gesture: GESTURES.CONFLICT };
       }
       axis = ranked[0].key;
     }
@@ -156,16 +158,16 @@ export class OrientationEngine {
     const c = this.catalog;
     if (axis === 'beta') {
       return d.beta > 0
-        ? { ...result, gesture: GESTURES.FORWARD, activeCommand: c.FORWARD }
-        : { ...result, gesture: GESTURES.BACKWARD, activeCommand: c.BACKWARD };
+        ? { ...result, dominantAxis: 'BETA', gesture: GESTURES.FORWARD, activeCommand: c.FORWARD }
+        : { ...result, dominantAxis: 'BETA', gesture: GESTURES.BACKWARD, activeCommand: c.BACKWARD };
     }
     if (axis === 'gamma') {
       return d.gamma > 0
-        ? { ...result, gesture: GESTURES.TRACKS_RIGHT, activeCommand: c.TURN_RIGHT }
-        : { ...result, gesture: GESTURES.TRACKS_LEFT, activeCommand: c.TURN_LEFT };
+        ? { ...result, dominantAxis: 'GAMMA', gesture: GESTURES.TRACKS_RIGHT, activeCommand: c.TURN_RIGHT }
+        : { ...result, dominantAxis: 'GAMMA', gesture: GESTURES.TRACKS_LEFT, activeCommand: c.TURN_LEFT };
     }
     return d.alpha > 0
-      ? { ...result, gesture: GESTURES.CABIN_LEFT, activeCommand: c.TURRET_LEFT }
-      : { ...result, gesture: GESTURES.CABIN_RIGHT, activeCommand: c.TURRET_RIGHT };
+      ? { ...result, dominantAxis: 'ALPHA', gesture: GESTURES.CABIN_LEFT, activeCommand: c.TURRET_LEFT }
+      : { ...result, dominantAxis: 'ALPHA', gesture: GESTURES.CABIN_RIGHT, activeCommand: c.TURRET_RIGHT };
   }
 }

@@ -52,7 +52,8 @@ export class CommandController {
     onStateChange = null,
     onTelemetry = null,
     onLog = null,
-    thresholds = APP_CONFIG.SENSOR_THRESHOLDS
+    thresholds = APP_CONFIG.SENSOR_THRESHOLDS,
+    requireNeutralBetweenMoves = false
   }) {
     if (typeof onDispatchCommand !== 'function') {
       throw new Error('CommandController requiere un callback onDispatchCommand válido.');
@@ -62,6 +63,7 @@ export class CommandController {
     this.onStateChange = onStateChange;
     this.onTelemetry = onTelemetry;
     this.onLog = onLog;
+    this.requireNeutralBetweenMoves = Boolean(requireNeutralBetweenMoves);
 
     this.confirmDurationMs = thresholds.STABILITY_MS;
     this.pulseMs = thresholds.SHAKE_PULSE_MS;
@@ -81,6 +83,11 @@ export class CommandController {
     this.activeMovement = null;   // Único movimiento activo (null = detenido)
     this.lastDispatchedCommand = null;
     this.pulse = null;            // { endsAt } pulso simulado de brazo
+    this._localActive = null;     // Vista previa estabilizada en Modo Local
+    this._localCandidate = null;
+    this._localCandidateSince = 0;
+    this._localPulse = null;
+    this._localRequireNeutral = false;
     this.isSending = false;
     this._stopPromise = null;
     this.stopEpoch = 0;
@@ -237,10 +244,91 @@ export class CommandController {
       recognizing,
       shakeCommand: detected ? shakeEval.activeCommand : null,
       conflict,
+      dominantAxis: suspended ? 'SACUDIDA_Z' : (orientationEval.dominantAxis || 'SIN_SENAL'),
       isNeutral: Boolean(orientationEval.isNeutral) && !suspended,
       activeCommand: suspended || conflict ? null : orientationEval.activeCommand || null,
       gesture: suspended ? 'SACUDIDA' : orientationEval.gesture || 'SIN_SENAL'
     };
+  }
+
+  /**
+   * Estabiliza la vista previa en Modo Local con las mismas reglas de estabilidad (250 ms),
+   * pulso de sacudida (500 ms) y neutral obligatorio, sin emitir peticiones de red.
+   */
+  _updateLocalPreview(evaluation, nowMs) {
+    if (!evaluation.hasSignal || evaluation.invalid) {
+      this._localActive = null;
+      this._localCandidate = null;
+      this._localPulse = null;
+      this._localRequireNeutral = false;
+      return null;
+    }
+
+    if (this._localPulse) {
+      if (nowMs < this._localPulse.endsAt) {
+        return this._localPulse.cmd;
+      }
+      this._localPulse = null;
+      this._localActive = null;
+      this._localCandidate = null;
+      this._localRequireNeutral = true;
+    }
+
+    if (evaluation.recognizing) {
+      this._localCandidate = null;
+      this._localActive = null;
+      this._localRequireNeutral = true;
+      return null;
+    }
+
+    if (evaluation.shakeCommand) {
+      this._localCandidate = null;
+      this._localActive = evaluation.shakeCommand;
+      this._localPulse = { cmd: evaluation.shakeCommand, endsAt: nowMs + this.pulseMs };
+      this._localRequireNeutral = true;
+      return evaluation.shakeCommand;
+    }
+
+    if (this._localRequireNeutral) {
+      if (evaluation.isNeutral) {
+        this._localRequireNeutral = false;
+        this._localCandidate = null;
+      }
+      return null;
+    }
+
+    const target = evaluation.activeCommand;
+    if (!target) {
+      this._localCandidate = null;
+      this._localActive = null;
+      return null;
+    }
+
+    if (this._localActive && target.codigo !== this._localActive.codigo) {
+      this._localActive = null;
+      this._localCandidate = null;
+      if (this.requireNeutralBetweenMoves) {
+        this._localRequireNeutral = true;
+      }
+      return null;
+    }
+
+    if (this._localActive && target.codigo === this._localActive.codigo) {
+      return this._localActive;
+    }
+
+    if (!this._localCandidate || this._localCandidate.codigo !== target.codigo) {
+      this._localCandidate = target;
+      this._localCandidateSince = nowMs;
+      return null;
+    }
+
+    if (nowMs - this._localCandidateSince >= this.confirmDurationMs) {
+      this._localActive = target;
+      return this._localActive;
+    }
+
+    return null;
   }
 
   /**
@@ -250,6 +338,10 @@ export class CommandController {
    */
   async update({ orientation = {}, shake = {} } = {}, nowMs = performance.now()) {
     const evaluation = this.resolveExclusiveEvaluation(orientation, shake);
+
+    if (this.isLocalMode) {
+      evaluation.localCommand = this._updateLocalPreview(evaluation, nowMs);
+    }
 
     if (typeof this.onTelemetry === 'function') {
       this.onTelemetry(evaluation);
@@ -349,9 +441,12 @@ export class CommandController {
       return;
     }
 
-    // Un solo movimiento activo: cambiar de movimiento exige STOP previo
+    // Un solo movimiento activo: cambiar de movimiento exige STOP previo (y neutral si está activo)
     if (this.activeMovement && target.codigo !== this.activeMovement.codigo) {
       this.candidateCommand = null;
+      if (this.requireNeutralBetweenMoves) {
+        this.requireNeutral = true;
+      }
       await this.triggerEmergencyStop('CAMBIO_DE_MOVIMIENTO');
       return;
     }

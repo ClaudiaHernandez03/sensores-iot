@@ -92,7 +92,8 @@ export class SensorIoTApp {
       onDispatchCommand: (cmd, isEmergency) => this._dispatchCommand(cmd, isEmergency),
       onStateChange: (state) => this._onFsmChange(state),
       onTelemetry: (evaluation) => this._onTelemetry(evaluation),
-      onLog: (msg, tag) => this.ui.log(msg, tag)
+      onLog: (msg, tag) => this.ui.log(msg, tag),
+      requireNeutralBetweenMoves: true
     });
 
     this.wsClient = wsClient || new WsClient({
@@ -236,13 +237,23 @@ export class SensorIoTApp {
       this.sensorManager.stop();
       this.orientationEngine.reset();
       this.shakeEngine.reset();
+      this._lastOrientationEval = null;
+      this._lastShakeEval = null;
       await this.controller.forceDisarm('SENSORES_DESACTIVADOS');
       this.ui.setSensorButton(false);
+      this.ui.setSimulatorVisible(this.controller.isLocalMode);
+      this.ui.setBadge('val-cal', 'unknown', 'Sin calibrar');
       return false;
     }
 
+    this.sensorManager.clearSimulation();
     const started = await this.sensorManager.start();
     this.ui.setSensorButton(started);
+    if (started) {
+      // Ocultar simulador de escritorio cuando hay sensores físicos activos para evitar toques accidentales
+      this.ui.setSimulatorVisible(false);
+      this.ui.setBadge('val-cal', 'warn', 'Falta calibrar neutral');
+    }
     return started;
   }
 
@@ -253,7 +264,11 @@ export class SensorIoTApp {
       this.shakeEngine.reset();
       this._lastOrientationEval = null;
       this._lastShakeEval = null;
-      this.ui.setText('val-cal', this.sensorManager.isSimulated ? 'Calibrado (simulado)' : 'Calibrado');
+      if (this.sensorManager.isSimulated) {
+        this.ui.setBadge('val-cal', 'info', 'Calibrado (simulado)');
+      } else {
+        this.ui.setBadge('val-cal', 'ok', 'Calibrado (físico)');
+      }
     }
     return ok;
   }
@@ -263,10 +278,16 @@ export class SensorIoTApp {
       this.sensorManager.clearSimulation();
       this.orientationEngine.reset();
       this.shakeEngine.reset();
+      this._lastOrientationEval = null;
+      this._lastShakeEval = null;
+      this.ui.setBadge('val-cal', 'unknown', 'Sin calibrar');
       this.ui.log('Simulador de escritorio desactivado al pasar a Modo Red.', 'info');
     }
     await this.controller.setLocalMode(Boolean(isLocal));
     this.ui.setLocalMode(this.controller.isLocalMode);
+    if (this.sensorManager.isActive) {
+      this.ui.setSimulatorVisible(false);
+    }
     this._syncManualButtons();
   }
 
@@ -279,12 +300,12 @@ export class SensorIoTApp {
         return false;
       }
       if (!this.sensorManager.isActive || this.sensorManager.isSimulated) {
-        this.ui.log('No se puede armar: activa los sensores reales del dispositivo.', 'warn');
+        this.ui.log('No se puede armar: activa los sensores físicos del dispositivo.', 'warn');
         this.ui.setHold(false);
         return false;
       }
-      if (!this.sensorManager.neutral) {
-        this.ui.log('No se puede armar: calibra primero la posición neutral.', 'warn');
+      if (!this.sensorManager.neutral || this.sensorManager.calibrationMode === 'SIMULATED') {
+        this.ui.log('No se puede armar: realiza primero la calibración física neutral.', 'warn');
         this.ui.setHold(false);
         return false;
       }
@@ -320,20 +341,20 @@ export class SensorIoTApp {
   }
 
   handleSimulatorOrientation({ alpha = 0, beta = 0, gamma = 0 } = {}) {
-    if (!this.controller.isLocalMode) {
-      this.ui.log('Simulador bloqueado en Modo Red.', 'warn');
+    if (!this.controller.isLocalMode || this.sensorManager.isActive) {
+      this.ui.log('Simulador bloqueado (modo red o sensores físicos activos).', 'warn');
       return;
     }
     this.sensorManager.injectSimulatedReading({ alpha, beta, gamma, ax: 0, ay: 0, az: 0 });
   }
 
   handleSimulatedShake(direction = 'UP') {
-    if (!this.controller.isLocalMode) {
-      this.ui.log('Simulador bloqueado en Modo Red.', 'warn');
+    if (!this.controller.isLocalMode || this.sensorManager.isActive) {
+      this.ui.log('Simulador bloqueado (modo red o sensores físicos activos).', 'warn');
       return;
     }
     const peak = direction === 'DOWN' ? -8 : 8;
-    const base = this.sensorManager.lastRawOrientation || { alpha: 0, beta: 0, gamma: 0 };
+    const base = this.sensorManager.lastRelativeRaw || { alpha: 0, beta: 0, gamma: 0 };
     const t0 = this.nowMs();
     this._evaluateAndFeed(
       { ...base },
@@ -350,10 +371,14 @@ export class SensorIoTApp {
   _evaluateAndFeed(orientation, acceleration, timestampMs) {
     const reading = {
       timestampMs,
+      source: 'simulated',
       hasSignal: true,
       isCalibrated: true,
       isSimulated: true,
+      calibrationMode: 'SIMULATED',
       orientation,
+      relativeRaw: orientation,
+      rawOrientation: null,
       acceleration
     };
     this._onSensorReading(reading);
@@ -429,7 +454,7 @@ export class SensorIoTApp {
     this._updating = true;
     try {
       await this.controller.update({ orientation: job.orientation, shake: job.shake }, job.ts);
-      if (this.controller.pulse) {
+      if (this.controller.pulse || this.controller._localPulse) {
         this._schedulePulseEnd();
       }
     } catch (err) {
@@ -474,7 +499,7 @@ export class SensorIoTApp {
   _onTelemetry(evaluation) {
     this.ui.renderEvaluation(evaluation);
     if (this.controller.isLocalMode) {
-      const cmd = evaluation.shakeCommand || evaluation.activeCommand;
+      const cmd = evaluation.localCommand ?? null;
       this.ui.setCommand(cmd ? `[LOCAL] ${cmd.nombre} (#${cmd.codigo})` : '[LOCAL] Detener (#0)');
     } else if (this.controller.activeMovement) {
       const m = this.controller.activeMovement;
@@ -597,20 +622,28 @@ export class SensorIoTApp {
 
   _schedulePulseEnd() {
     this._clearPulseTimer();
-    const endsAt = this.controller.pulse?.endsAt;
+    const activePulse = this.controller.pulse || this.controller._localPulse;
+    const endsAt = activePulse?.endsAt;
     if (!endsAt) return;
     const delay = Math.max(10, Math.ceil(endsAt - this.nowMs()) + 15);
     this.pulseTimerId = setTimeout(() => {
       this.pulseTimerId = null;
-      if (!this.controller.pulse) return;
+      if (!this.controller.pulse && !this.controller._localPulse) return;
       const reading = this.lastReading || {
         timestampMs: this.nowMs(),
+        source: 'orientation',
         hasSignal: true,
         isCalibrated: true,
+        isSimulated: false,
+        calibrationMode: 'PHYSICAL',
         orientation: { alpha: 0, beta: 0, gamma: 0 },
         acceleration: { x: 0, y: 0, z: 0, worldVertical: 0 }
       };
-      this._onSensorReading({ ...reading, timestampMs: this.nowMs() });
+      this._onSensorReading({
+        ...reading,
+        timestampMs: this.nowMs(),
+        acceleration: { x: 0, y: 0, z: 0, worldVertical: 0 }
+      });
     }, delay);
   }
 

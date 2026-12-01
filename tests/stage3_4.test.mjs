@@ -89,6 +89,7 @@ function makeFakeDocument() {
     'sim-panel', 'sim-alpha', 'sim-beta', 'sim-gamma', 'sim-shake-up', 'sim-shake-down',
     'phone-body', 'compass-needle', 'neutral-lamp', 'neutral-text',
     'val-alpha', 'val-beta', 'val-gamma', 'val-ax', 'val-ay', 'val-az', 'val-vert', 'val-cal',
+    'val-raw-ori', 'val-neutral-ori', 'val-rel-raw', 'val-axis',
     'val-gesture', 'val-command', 'val-request', 'val-http', 'val-wss', 'val-wss-corr',
     'console-log'
   ];
@@ -662,5 +663,158 @@ test('STB-04 eventos puros de orientación NO re-evalúan aceleración vieja en 
     acceleration: { x: 0, y: 0, z: 8, worldVertical: 8 }
   });
   assert.equal(app.shakeEngine.phase, 'IDLE');
+  app.destroy();
+});
+
+import {
+  eulerToQuaternion,
+  quaternionRelativeAngles,
+  upVectorFromOrientation,
+  CALIBRATION_MODES
+} from '../assets/js/sensor-manager.js';
+
+test('STB-05 cuaterniones sin gimbal lock al cruzar beta=90° (vertical)', () => {
+  const rel = relativeOrientation(
+    { alpha: 15, beta: 80, gamma: 0 },
+    { alpha: 15, beta: 105, gamma: 0 }
+  );
+  assert.equal(rel.alpha, 0);
+  assert.equal(rel.beta, 25);
+  assert.equal(rel.gamma, 0);
+
+  const oe = new OrientationEngine({ signs: APP_CONFIG.SENSOR_SIGNS });
+  const ev = oe.evaluate({ orientation: rel });
+  assert.equal(ev.activeCommand.codigo, 11); // Retroceder sin salto de 180° en alpha/gamma
+});
+
+test('STB-06 los 6 movimientos de orientación desde postura inclinada (beta=45°) son ortogonales', () => {
+  const q0 = eulerToQuaternion(350, 45, 0, 0);
+  const oe = new OrientationEngine({ signs: APP_CONFIG.SENSOR_SIGNS });
+
+  // 1. Inclinar adelante (beta relativo -20°) => Avanzar (9)
+  const rFwd = relativeOrientation({ alpha: 350, beta: 45, gamma: 0 }, { alpha: 350, beta: 25, gamma: 0 });
+  assert.deepEqual(rFwd, { alpha: 0, beta: -20, gamma: 0 });
+  assert.equal(oe.evaluate({ orientation: rFwd }).activeCommand.codigo, 9);
+  oe.reset();
+
+  // 2. Inclinar atrás (beta relativo +20°) => Retroceder (11)
+  const rBack = relativeOrientation({ alpha: 350, beta: 45, gamma: 0 }, { alpha: 350, beta: 65, gamma: 0 });
+  assert.deepEqual(rBack, { alpha: 0, beta: 20, gamma: 0 });
+  assert.equal(oe.evaluate({ orientation: rBack }).activeCommand.codigo, 11);
+  oe.reset();
+
+  // 3. Giro cabina izquierda (+25° horizontal) => Torre izquierda (10)
+  const rCabL = quaternionRelativeAngles(q0, eulerToQuaternion(15, 45, 0, 0));
+  assert.deepEqual(rCabL, { alpha: 25, beta: 0, gamma: 0 });
+  assert.equal(oe.evaluate({ orientation: rCabL }).activeCommand.codigo, 10);
+  oe.reset();
+
+  // 4. Giro cabina derecha (-25° horizontal) => Torre derecha (12)
+  const rCabR = quaternionRelativeAngles(q0, eulerToQuaternion(325, 45, 0, 0));
+  assert.deepEqual(rCabR, { alpha: -25, beta: 0, gamma: 0 });
+  assert.equal(oe.evaluate({ orientation: rCabR }).activeCommand.codigo, 12);
+});
+
+test('STB-07 gravedad estática con teléfono inclinado en beta=45° y gamma=25° da worldVertical = 0 m/s²', () => {
+  let latest = null;
+  const sm = new SensorManager({ onReading: (r) => { latest = r; } });
+  sm.isActive = true;
+  sm._handleOrientation({ alpha: 30, beta: 45, gamma: 25 });
+  sm.calibrateNeutral();
+
+  // Vector de reacción gravitatoria exacto en reposo (9.81 * u)
+  const u = upVectorFromOrientation(45, 25);
+  sm._handleMotion({
+    acceleration: null,
+    accelerationIncludingGravity: { x: 9.81 * u.x, y: 9.81 * u.y, z: 9.81 * u.z },
+    rotationRate: { alpha: 0, beta: 0, gamma: 0 }
+  });
+
+  assert.ok(latest);
+  assert.equal(latest.accelSource, 'gravity_compensated');
+  assert.equal(latest.acceleration.worldVertical, 0);
+});
+
+test('STB-08 separación estricta entre calibración simulada y calibración física', () => {
+  const readings = [];
+  const sm = new SensorManager({ onReading: (r) => readings.push(r) });
+
+  // En modo simulado: calibrationMode SIMULATED y rawOrientation es null
+  assert.equal(sm.injectSimulatedReading({ alpha: 10, beta: -15, gamma: 0 }), true);
+  const simReading = readings.at(-1);
+  assert.equal(simReading.isSimulated, true);
+  assert.equal(simReading.calibrationMode, CALIBRATION_MODES.SIMULATED);
+  assert.equal(simReading.rawOrientation, null);
+
+  // Al activar sensores físicos: simulador queda bloqueado y calibración previa simulada se limpia
+  sm.isActive = true;
+  assert.equal(sm.injectSimulatedReading({ alpha: 30, beta: 30, gamma: 30 }), false);
+  sm._handleOrientation({ alpha: 100, beta: 40, gamma: 2 });
+  assert.equal(sm.isSimulated, false);
+  assert.equal(sm.calibrationMode, CALIBRATION_MODES.NONE);
+
+  // Al calibrar físicamente: calibrationMode PHYSICAL y expone rawOrientation real
+  assert.equal(sm.calibrateNeutral(), true);
+  const physReading = readings.at(-1);
+  assert.equal(physReading.isSimulated, false);
+  assert.equal(physReading.calibrationMode, CALIBRATION_MODES.PHYSICAL);
+  assert.deepEqual(physReading.rawOrientation, { alpha: 100, beta: 40, gamma: 2 });
+});
+
+test('STB-09 neutral obligatorio antes de cambiar de movimiento en la aplicación real', async () => {
+  const { app, api, ws, sm } = await setupApp();
+  await ws.emitState(WS_STATES.ONLINE);
+  await app.toggleSensors();
+  app.calibrate();
+  await app.setMode(false);
+  await app.setEnableHeld(true);
+  await sm.emitRealReading(1000, {});
+
+  // 1. Activar AVANZAR (beta -20° mantenido >= 250 ms)
+  await sm.emitRealReading(1050, { beta: -20 });
+  await sm.emitRealReading(1350, { beta: -20 });
+  assert.equal(api.calls.filter((c) => c.path === '/api/movimientos').length, 1);
+
+  // 2. Pasar directo a gamma +20° SIN pasar por neutral => emite DETENER y NO activa giro
+  await sm.emitRealReading(1400, { beta: 0, gamma: 20 });
+  await sm.emitRealReading(1750, { beta: 0, gamma: 20 });
+  assert.equal(api.calls.filter((c) => c.path === '/api/vehiculos/1/detener').length, 1);
+  assert.equal(api.calls.filter((c) => c.path === '/api/movimientos').length, 1);
+
+  // 3. Regresar a neutral y luego inclinar gamma +20° => ahora sí envía GIRAR DERECHA (104)
+  await sm.emitRealReading(1800, { beta: 0, gamma: 0 });
+  await sm.emitRealReading(1850, { beta: 0, gamma: 20 });
+  await sm.emitRealReading(2150, { beta: 0, gamma: 20 });
+  const moves = api.calls.filter((c) => c.path === '/api/movimientos');
+  assert.equal(moves.length, 2);
+  assert.equal(moves[1].commandId, 104);
+  app.destroy();
+});
+
+test('STB-10 Modo Local aplica estabilidad de 250 ms y retiene pulso de sacudida por 500 ms', async () => {
+  const { app, doc, sm } = await setupApp();
+  await app.toggleSensors();
+  app.calibrate();
+
+  // Inclinación breve (< 250 ms) en Modo Local NO cambia el comando interpretado
+  await sm.emitRealReading(1000, {});
+  await sm.emitRealReading(1100, { beta: -20 });
+  assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Detener (#0)');
+
+  // Al cumplir 250 ms estables sí muestra Avanzar
+  await sm.emitRealReading(1360, { beta: -20 });
+  assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Avanzar (#9)');
+
+  // Volver a neutral y disparar sacudida arriba => se mantiene visible durante el pulso de 500 ms
+  await sm.emitRealReading(1400, {});
+  await sm.emitRealReading(1500, { az: 8 });
+  await sm.emitRealReading(1650, { az: -8 });
+  assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Mover brazo arriba (#1)');
+
+  await sm.emitRealReading(1900, {}); // +250 ms dentro del pulso de 500 ms: sigue visible
+  assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Mover brazo arriba (#1)');
+
+  await sm.emitRealReading(2200, {}); // tras 500 ms: vuelve a Detener (#0)
+  assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Detener (#0)');
   app.destroy();
 });

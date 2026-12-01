@@ -66,19 +66,22 @@ export const APP_CONFIG = Object.freeze({
   WS_RECONNECT_BASE_MS: 1500,
   WS_RECONNECT_MAX_MS: 15000,
 
-  // 6. Umbrales base ajustables para mapeo sensorial (Prompt Maestro 5.2)
+  // 6. Umbrales independientes ajustables por movimiento (Prompt Maestro 5.2)
   SENSOR_THRESHOLDS: Object.freeze({
-    TRACKS_DEADZONE_DEG: 10,     // Zona muerta orugas (Beta / Gamma)
-    CABIN_DEADZONE_DEG: 15,      // Zona muerta cabina/torre (Alpha)
+    TRACKS_DEADZONE_DEG: 10,     // Zona muerta general orugas (compatibilidad)
+    BETA_DEADZONE_DEG: 10,       // Umbral independiente Beta (Avanzar / Retroceder)
+    GAMMA_DEADZONE_DEG: 10,      // Umbral independiente Gamma (Giro orugas izq / der)
+    CABIN_DEADZONE_DEG: 15,      // Zona muerta general cabina (compatibilidad)
+    ALPHA_DEADZONE_DEG: 15,      // Umbral independiente Alpha (Giro cabina izq / der)
     STABILITY_MS: 250,           // Estabilidad antes de disparar movimiento
     SHAKE_THRESHOLD_MS2: 5,      // Umbral de aceleración vertical (m/s²)
     SHAKE_WINDOW_MIN_MS: 100,    // Ventana mínima de frenado (ms)
     SHAKE_WINDOW_MAX_MS: 300,    // Ventana máxima de frenado (ms)
     SHAKE_LOCKOUT_MS: 800,       // Bloqueo anti-doble conteo (ms)
     SHAKE_PULSE_MS: 500,         // Pulso simulado de brazo (ms)
-    NOISE_FILTER_ALPHA: 0.22,    // Factor EMA para suavizado de ruido sin retraso excesivo
+    NOISE_FILTER_ALPHA: 0.25,    // Factor EMA para suavizado de ruido sin retraso excesivo
     HYSTERESIS_DEG: 3,           // Histéresis de salida de cada eje (evita parpadeo en el borde)
-    AXIS_DOMINANCE_RATIO: 1.6,   // Un eje domina si supera 1.6x al segundo (si no, conflicto real)
+    AXIS_DOMINANCE_RATIO: 1.5,   // Un eje domina si supera 1.5x al segundo (si no, conflicto real)
     SHAKE_MAX_ROTATION_DEG_S: 80 // Giro máximo (°/s) tolerado al detectar sacudida (descarta inclinaciones)
   }),
 
