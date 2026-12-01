@@ -832,13 +832,13 @@ test('STB-10 Modo Local exige mantener habilitado, aplica estabilidad de 250 ms 
   await sm.emitRealReading(1660, { beta: -20 });
   assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Avanzar (#9)');
 
-  // Volver a neutral y disparar sacudida arriba => se mantiene visible durante el pulso de 500 ms
+  // Volver a neutral y disparar sacudida arriba (con SHAKE_SIGN=-1) => retenido durante el pulso estable de 1400 ms
   await sm.emitRealReading(1700, {});
-  await sm.emitRealReading(1800, { az: 8 });
-  await sm.emitRealReading(1950, { az: -8 });
+  await sm.emitRealReading(1800, { az: -8 });
+  await sm.emitRealReading(1950, { az: 8 });
   assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Mover brazo arriba (#1)');
 
-  await sm.emitRealReading(2200, {}); // +250 ms dentro del pulso de 500 ms: sigue visible
+  await sm.emitRealReading(2700, {}); // +750 ms dentro del pulso de 1400 ms: sigue estable y visible
   assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Mover brazo arriba (#1)');
 
   // 3. Al SOLTAR el botón de habilitación: congela ejes en 0.0° y vuelve a Detener (#0) de inmediato

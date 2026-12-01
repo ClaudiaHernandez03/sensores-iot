@@ -93,6 +93,10 @@ export class SensorIoTApp {
       onStateChange: (state) => this._onFsmChange(state),
       onTelemetry: (evaluation) => this._onTelemetry(evaluation),
       onLog: (msg, tag) => this.ui.log(msg, tag),
+      thresholds: {
+        ...APP_CONFIG.SENSOR_THRESHOLDS,
+        SHAKE_PULSE_MS: APP_CONFIG.MOBILE_SHAKE_THRESHOLDS.SHAKE_PULSE_MS
+      },
       requireNeutralBetweenMoves: true
     });
 

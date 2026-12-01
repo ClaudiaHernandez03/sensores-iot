@@ -80,11 +80,12 @@ export class ShakeEngine {
       return base;
     }
 
-    const a = acceleration?.worldVertical;
-    if (typeof a !== 'number' || !Number.isFinite(a) || typeof nowMs !== 'number' || !Number.isFinite(nowMs)) {
+    const rawA = acceleration?.worldVertical;
+    if (typeof rawA !== 'number' || !Number.isFinite(rawA) || typeof nowMs !== 'number' || !Number.isFinite(nowMs)) {
       this._clearPhase();
       return { ...base, invalid: true };
     }
+    const a = rawA * (this.thresholds.SHAKE_SIGN ?? 1);
 
     const out = { ...base, hasSignal: true };
     const t = this.thresholds;
