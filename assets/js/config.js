@@ -86,6 +86,17 @@ export const APP_CONFIG = Object.freeze({
     SHAKE_MAX_ROTATION_DEG_S: 220 // Giro máximo (°/s) tolerado al detectar sacudida (permite flexión natural de muñeca)
   }),
 
+  // 6.B Ajuste de sensibilidad vertical para elevación/bajada corta (5 a 10 cm rápidos) en teléfono real
+  MOBILE_SHAKE_THRESHOLDS: Object.freeze({
+    SHAKE_THRESHOLD_MS2: 2.8,      // Impulso vertical corto (5-10 cm rápidos)
+    SHAKE_BRAKE_THRESHOLD_MS2: 1.5,// Frenado suave al detener el movimiento corto
+    SHAKE_WINDOW_MIN_MS: 45,       // Permite frenado rápido de movimientos cortos (50-100 ms)
+    SHAKE_WINDOW_MAX_MS: 380,      // Ventana máxima para completar el frenado
+    SHAKE_LOCKOUT_MS: 700,         // Bloqueo anti-doble conteo
+    SHAKE_PULSE_MS: 500,           // Pulso de brazo
+    SHAKE_MAX_ROTATION_DEG_S: 260  // Tolerancia de flexión de muñeca al subir/bajar de golpe
+  }),
+
   // 7. Signos del mapeo (+1 / -1). VALORES INICIALES SIN VERIFICAR EN TELÉFONO REAL.
   //    beta -1: avanzar = borde superior alejándose del usuario (beta decrece respecto al neutral).
   //    gamma +1: inclinar a la derecha = girar a la derecha.

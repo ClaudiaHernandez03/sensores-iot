@@ -81,7 +81,7 @@ export class SensorIoTApp {
 
     this.shakeEngine = shakeEngine || new ShakeEngine({
       catalog: this.catalog,
-      thresholds: APP_CONFIG.SENSOR_THRESHOLDS
+      thresholds: APP_CONFIG.MOBILE_SHAKE_THRESHOLDS
     });
 
     this.apiClient = apiClient || new ApiClient({
