@@ -82,6 +82,7 @@ export class CommandController {
     this.lastDispatchedCommand = null;
     this.pulse = null;            // { endsAt } pulso simulado de brazo
     this.isSending = false;
+    this._stopPromise = null;
     this.stopEpoch = 0;
     this.lastSignalTime = null;
     this.lastFailureAt = -Infinity;
@@ -378,9 +379,29 @@ export class CommandController {
 
   /**
    * Despacha un comando mediante el callback inyectado.
+   * Una solicitud DETENER ya en curso NO se duplica: se reutiliza su resultado
+   * (evita ráfagas de STOP mientras llega la respuesta de la API).
    * @returns {Promise<boolean>} éxito del envío
    */
   async dispatch(command, isEmergency = false) {
+    const isStop = !command || command.codigo === 0;
+    if (isStop && !this.isLocalMode) {
+      if (this._stopPromise) {
+        this.log('DETENER ya está en curso: no se duplica la solicitud.', 'info');
+        return this._stopPromise;
+      }
+      const promise = this._dispatchNow(command, isEmergency);
+      this._stopPromise = promise;
+      try {
+        return await promise;
+      } finally {
+        if (this._stopPromise === promise) this._stopPromise = null;
+      }
+    }
+    return this._dispatchNow(command, isEmergency);
+  }
+
+  async _dispatchNow(command, isEmergency = false) {
     const isStop = !command || command.codigo === 0;
     const cmd = isStop ? this.catalogStop : command;
 

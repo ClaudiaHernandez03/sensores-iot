@@ -72,6 +72,7 @@ export class OrientationEngine {
     this.thresholds = thresholds;
     this.hysteresisDeg = hysteresisDeg;
     this.signs = { beta: 1, gamma: 1, alpha: 1, ...signs };
+    this.dominanceRatio = thresholds.AXIS_DOMINANCE_RATIO ?? 1.6;
     this.directions = { beta: 0, gamma: 0, alpha: 0 };
   }
 
@@ -124,7 +125,7 @@ export class OrientationEngine {
     };
 
     const d = this.directions;
-    const activeAxes = Object.values(d).filter((v) => v !== 0).length;
+    const activeKeys = ['beta', 'gamma', 'alpha'].filter((key) => d[key] !== 0);
     const result = {
       ...base,
       hasSignal: true,
@@ -132,19 +133,39 @@ export class OrientationEngine {
       relative: { alpha, beta, gamma }
     };
 
-    if (activeAxes === 0) {
+    if (activeKeys.length === 0) {
       return { ...result, isNeutral: true, gesture: GESTURES.NEUTRAL };
     }
-    if (activeAxes > 1) {
-      return { ...result, conflict: true, gesture: GESTURES.CONFLICT };
+
+    // Varios ejes fuera de zona muerta: el movimiento natural de la mano siempre “se escapa”
+    // un poco a otro eje. Domina el eje cuya magnitud (en múltiplos de su zona muerta) supera
+    // `dominanceRatio` veces a la del segundo; si son comparables, es un conflicto real => STOP.
+    let axis = activeKeys[0];
+    if (activeKeys.length > 1) {
+      const deadzoneOf = (key) => (key === 'alpha' ? t.CABIN_DEADZONE_DEG : t.TRACKS_DEADZONE_DEG);
+      const magnitude = (key) => Math.abs({ alpha, beta, gamma }[key]) / deadzoneOf(key);
+      const ranked = activeKeys
+        .map((key) => ({ key, m: magnitude(key) }))
+        .sort((a, b) => b.m - a.m);
+      if (ranked[0].m < this.dominanceRatio * ranked[1].m) {
+        return { ...result, conflict: true, gesture: GESTURES.CONFLICT };
+      }
+      axis = ranked[0].key;
     }
 
     const c = this.catalog;
-    if (d.beta > 0) return { ...result, gesture: GESTURES.FORWARD, activeCommand: c.FORWARD };
-    if (d.beta < 0) return { ...result, gesture: GESTURES.BACKWARD, activeCommand: c.BACKWARD };
-    if (d.gamma > 0) return { ...result, gesture: GESTURES.TRACKS_RIGHT, activeCommand: c.TURN_RIGHT };
-    if (d.gamma < 0) return { ...result, gesture: GESTURES.TRACKS_LEFT, activeCommand: c.TURN_LEFT };
-    if (d.alpha > 0) return { ...result, gesture: GESTURES.CABIN_LEFT, activeCommand: c.TURRET_LEFT };
-    return { ...result, gesture: GESTURES.CABIN_RIGHT, activeCommand: c.TURRET_RIGHT };
+    if (axis === 'beta') {
+      return d.beta > 0
+        ? { ...result, gesture: GESTURES.FORWARD, activeCommand: c.FORWARD }
+        : { ...result, gesture: GESTURES.BACKWARD, activeCommand: c.BACKWARD };
+    }
+    if (axis === 'gamma') {
+      return d.gamma > 0
+        ? { ...result, gesture: GESTURES.TRACKS_RIGHT, activeCommand: c.TURN_RIGHT }
+        : { ...result, gesture: GESTURES.TRACKS_LEFT, activeCommand: c.TURN_LEFT };
+    }
+    return d.alpha > 0
+      ? { ...result, gesture: GESTURES.CABIN_LEFT, activeCommand: c.TURRET_LEFT }
+      : { ...result, gesture: GESTURES.CABIN_RIGHT, activeCommand: c.TURRET_RIGHT };
   }
 }

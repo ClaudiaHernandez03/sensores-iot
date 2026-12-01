@@ -76,7 +76,10 @@ export const APP_CONFIG = Object.freeze({
     SHAKE_WINDOW_MAX_MS: 300,    // Ventana máxima de frenado (ms)
     SHAKE_LOCKOUT_MS: 800,       // Bloqueo anti-doble conteo (ms)
     SHAKE_PULSE_MS: 500,         // Pulso simulado de brazo (ms)
-    NOISE_FILTER_ALPHA: 0.35     // Factor EMA para suavizado de ruido
+    NOISE_FILTER_ALPHA: 0.22,    // Factor EMA para suavizado de ruido sin retraso excesivo
+    HYSTERESIS_DEG: 3,           // Histéresis de salida de cada eje (evita parpadeo en el borde)
+    AXIS_DOMINANCE_RATIO: 1.6,   // Un eje domina si supera 1.6x al segundo (si no, conflicto real)
+    SHAKE_MAX_ROTATION_DEG_S: 80 // Giro máximo (°/s) tolerado al detectar sacudida (descarta inclinaciones)
   }),
 
   // 7. Signos del mapeo (+1 / -1). VALORES INICIALES SIN VERIFICAR EN TELÉFONO REAL.

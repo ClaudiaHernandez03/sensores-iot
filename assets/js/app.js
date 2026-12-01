@@ -26,6 +26,17 @@ import { OrientationEngine } from './orientation-engine.js';
 import { ShakeEngine } from './shake-engine.js';
 import { UiManager } from './ui.js';
 
+/**
+ * Combina dos evaluaciones de sacudida cuando varias muestras llegan mientras el controlador
+ * está ocupado: una sacudida DETECTADA no se pierde, pero la pérdida de señal o los datos
+ * inválidos más recientes siempre prevalecen (seguridad).
+ */
+export function mergeShakeEval(previous, latest) {
+  if (!previous) return latest;
+  if (!latest.hasSignal || latest.invalid) return latest;
+  return previous.detected ? previous : latest;
+}
+
 export class SensorIoTApp {
   /**
    * Permite inyectar dependencias para pruebas automatizadas (DIP).
@@ -53,12 +64,18 @@ export class SensorIoTApp {
     this.lastRequest = null;
     this.healthTimerId = null;
     this.pulseTimerId = null;
+    this._updating = false;
+    this._pending = null;
+    this._lastUiRenderAt = -Infinity;
+    this._lastOrientationEval = null;
+    this._lastShakeEval = null;
 
     this.ui = ui || new UiManager({ document: doc });
 
     this.orientationEngine = orientationEngine || new OrientationEngine({
       catalog: this.catalog,
       thresholds: APP_CONFIG.SENSOR_THRESHOLDS,
+      hysteresisDeg: APP_CONFIG.SENSOR_THRESHOLDS.HYSTERESIS_DEG,
       signs: APP_CONFIG.SENSOR_SIGNS
     });
 
@@ -234,6 +251,8 @@ export class SensorIoTApp {
     if (ok) {
       this.orientationEngine.reset();
       this.shakeEngine.reset();
+      this._lastOrientationEval = null;
+      this._lastShakeEval = null;
       this.ui.setText('val-cal', this.sensorManager.isSimulated ? 'Calibrado (simulado)' : 'Calibrado');
     }
     return ok;
@@ -342,25 +361,85 @@ export class SensorIoTApp {
 
   // ------------------------------------------------------------ Callbacks internos
 
-  async _onSensorReading(reading) {
+  _onSensorReading(reading) {
     this.lastReading = reading;
-    this.ui.renderReading(reading);
+
+    // En sensores reales (~60-120 Hz), limitar el repintado DOM a ~16 Hz (60 ms) para fluidez móvil
+    const now = reading.timestampMs ?? this.nowMs();
+    if (reading.isSimulated || now - this._lastUiRenderAt >= 60) {
+      this._lastUiRenderAt = now;
+      this.ui.renderReading(reading);
+    }
 
     const usable = Boolean(reading.hasSignal && reading.isCalibrated);
-    const oEval = this.orientationEngine.evaluate({
-      orientation: reading.orientation,
-      hasSignal: usable
-    });
-    const sEval = this.shakeEngine.evaluate({
-      acceleration: reading.acceleration,
-      hasSignal: usable,
-      nowMs: reading.timestampMs
-    });
+    const source = reading.source; // 'orientation' | 'motion' | 'stale' | 'simulated' | undefined
 
-    await this.controller.update({ orientation: oEval, shake: sEval }, reading.timestampMs);
+    let oEval;
+    if (source === 'motion' && this._lastOrientationEval && usable) {
+      oEval = this._lastOrientationEval;
+    } else {
+      oEval = this.orientationEngine.evaluate({
+        orientation: reading.orientation,
+        hasSignal: usable
+      });
+      this._lastOrientationEval = oEval;
+    }
 
-    if (this.controller.pulse) {
-      this._schedulePulseEnd();
+    let sEval;
+    if (source === 'orientation' && usable) {
+      // No re-alimentar aceleración vieja al motor de sacudidas en eventos puros de orientación
+      sEval = this._lastShakeEval
+        ? { ...this._lastShakeEval, hasSignal: true, detected: false, activeCommand: null }
+        : { hasSignal: true, invalid: false, recognizing: false, detected: false, activeCommand: null };
+    } else {
+      sEval = this.shakeEngine.evaluate({
+        acceleration: reading.acceleration,
+        hasSignal: usable,
+        nowMs: now,
+        rotationRateDegS: reading.rotationRateDegS
+      });
+      this._lastShakeEval = sEval;
+    }
+
+    return this._enqueueUpdate({ orientation: oEval, shake: sEval }, now);
+  }
+
+  /**
+   * Serializa `controller.update`: los sensores emiten ~120 muestras/s y una solicitud HTTP tarda
+   * decenas de ms; sin serializar, varias actualizaciones concurrentes duplicaban DETENER/movimientos.
+   * Mientras hay una en curso solo se conserva la más reciente (la sacudida detectada no se pierde).
+   */
+  _enqueueUpdate(inputs, timestampMs) {
+    return new Promise((resolve) => {
+      if (this._updating) {
+        const prev = this._pending;
+        this._pending = {
+          orientation: inputs.orientation,
+          shake: prev ? mergeShakeEval(prev.shake, inputs.shake) : inputs.shake,
+          ts: timestampMs,
+          resolvers: prev ? [...prev.resolvers, resolve] : [resolve]
+        };
+        return;
+      }
+      this._runUpdate({ ...inputs, ts: timestampMs, resolvers: [resolve] });
+    });
+  }
+
+  async _runUpdate(job) {
+    this._updating = true;
+    try {
+      await this.controller.update({ orientation: job.orientation, shake: job.shake }, job.ts);
+      if (this.controller.pulse) {
+        this._schedulePulseEnd();
+      }
+    } catch (err) {
+      this.ui.log(`Error en el ciclo de control: ${err?.message || err}`, 'error');
+    } finally {
+      this._updating = false;
+      for (const done of job.resolvers) done();
+      const next = this._pending;
+      this._pending = null;
+      if (next) this._runUpdate(next);
     }
   }
 
@@ -381,6 +460,8 @@ export class SensorIoTApp {
   async _onScreenOrientationChange() {
     this.orientationEngine.reset();
     this.shakeEngine.reset();
+    this._lastOrientationEval = null;
+    this._lastShakeEval = null;
     await this.controller.forceDisarm('CAMBIO_ORIENTACION_PANTALLA');
     this.ui.setText('val-cal', 'Recalibrar');
   }
@@ -410,8 +491,8 @@ export class SensorIoTApp {
     const sentAtEpochMs = this.nowEpochMs();
 
     if (isStop) {
-      this.apiClient.abortPending();
-      this.ui.log('Solicitud previa abortada localmente (esto no garantiza cancelación en servidor).', 'http');
+      // No se aborta la solicitud previa: cancelarla en el cliente no garantiza cancelarla en el
+      // servidor y provocaba fallos espurios. El controlador reenvía STOP si hace falta.
       this.ui.setRequest(`POST ${APP_CONFIG.ENDPOINTS.VEHICULO_DETENER(APP_CONFIG.VEHICLE_ID)}`);
       this.ui.setHttp('Enviando DETENER...', 'warn');
 

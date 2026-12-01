@@ -62,7 +62,7 @@ export class ShakeEngine {
    *   direction: 'UP'|'DOWN'|null, activeCommand: object|null, lockedOut: boolean, peak: number
    * }}
    */
-  evaluate({ acceleration, hasSignal = true, nowMs } = {}) {
+  evaluate({ acceleration, hasSignal = true, nowMs, rotationRateDegS = 0 } = {}) {
     const base = {
       hasSignal: false,
       invalid: false,
@@ -71,6 +71,7 @@ export class ShakeEngine {
       direction: null,
       activeCommand: null,
       lockedOut: false,
+      rotationRejected: false,
       peak: 0
     };
 
@@ -91,6 +92,14 @@ export class ShakeEngine {
     if (nowMs < this.lockedUntil) {
       this._clearPhase();
       return { ...out, lockedOut: true };
+    }
+
+    // Una inclinación/giro del teléfono NO es una sacudida vertical: si el teléfono está girando
+    // más rápido que el máximo tolerado, se descarta el reconocimiento en curso.
+    const rotation = Number.isFinite(rotationRateDegS) ? rotationRateDegS : 0;
+    if (rotation > (t.SHAKE_MAX_ROTATION_DEG_S ?? Infinity)) {
+      this._clearPhase();
+      return { ...out, rotationRejected: true };
     }
 
     const strong = Math.abs(a) >= t.SHAKE_THRESHOLD_MS2;

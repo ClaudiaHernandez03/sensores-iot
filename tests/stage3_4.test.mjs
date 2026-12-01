@@ -592,3 +592,75 @@ test('INT-08 simulador de escritorio bloqueado en modo red (no inyecta ni transm
   assert.equal(api.calls.filter((c) => c.method === 'POST').length, 0);
   app.destroy();
 });
+
+/* ============================ ESTABILIDAD EN TELÉFONO REAL ============================ */
+
+import { relativeOrientation } from '../assets/js/sensor-manager.js';
+import { OrientationEngine } from '../assets/js/orientation-engine.js';
+import { ShakeEngine } from '../assets/js/shake-engine.js';
+
+test('STB-01 giro horizontal (alpha +30°) sosteniendo teléfono a beta=45° NO contamina gamma ni genera conflicto', () => {
+  const rel = relativeOrientation(
+    { alpha: 350, beta: 45, gamma: 0 },
+    { alpha: 20, beta: 45, gamma: 0 }
+  );
+  assert.equal(rel.alpha, 30);
+  assert.equal(rel.beta, 0);
+  assert.equal(rel.gamma, 0);
+
+  const oe = new OrientationEngine({ signs: APP_CONFIG.SENSOR_SIGNS });
+  const ev = oe.evaluate({ orientation: rel });
+  assert.equal(ev.conflict, false);
+  assert.equal(ev.activeCommand.codigo, 10); // Girar torre izquierda
+});
+
+test('STB-02 eje dominante evita falsos conflictos por ligera inclinación natural de la mano', () => {
+  const oe = new OrientationEngine({ signs: APP_CONFIG.SENSOR_SIGNS });
+  // Beta -25° (2.5x zona muerta) con ligero gamma +11° (1.1x) => domina Beta (AVANZAR)
+  const dom = oe.evaluate({ orientation: { alpha: 0, beta: -25, gamma: 11 } });
+  assert.equal(dom.conflict, false);
+  assert.equal(dom.activeCommand.codigo, 9);
+
+  // Dos ejes comparables (beta -15°, gamma +15°) => conflicto real => STOP
+  const oe2 = new OrientationEngine({ signs: APP_CONFIG.SENSOR_SIGNS });
+  const conf = oe2.evaluate({ orientation: { alpha: 0, beta: -15, gamma: 15 } });
+  assert.equal(conf.conflict, true);
+  assert.equal(conf.activeCommand, null);
+});
+
+test('STB-03 inclinación rápida (rotationRateDegS > 80°/s) NO dispara sacudida falsa', () => {
+  const se = new ShakeEngine();
+  const r = se.evaluate({
+    acceleration: { worldVertical: 7.5 },
+    hasSignal: true,
+    nowMs: 100,
+    rotationRateDegS: 140
+  });
+  assert.equal(r.rotationRejected, true);
+  assert.equal(r.recognizing, false);
+  assert.equal(r.detected, false);
+});
+
+test('STB-04 eventos puros de orientación NO re-evalúan aceleración vieja en ShakeEngine', async () => {
+  const { app, ws, sm } = await setupApp();
+  await ws.emitState(WS_STATES.ONLINE);
+  await app.toggleSensors();
+  app.calibrate();
+  await app.setMode(false);
+  await app.setEnableHeld(true);
+  await sm.emitRealReading(1000, {});
+
+  // Evento puro de orientación con az residual > 5 no debe disparar ShakeEngine
+  await app._onSensorReading({
+    timestampMs: 1100,
+    source: 'orientation',
+    hasSignal: true,
+    isCalibrated: true,
+    isSimulated: false,
+    rotationRateDegS: 0,
+    orientation: { alpha: 0, beta: 0, gamma: 0 },
+    acceleration: { x: 0, y: 0, z: 8, worldVertical: 8 }
+  });
+  assert.equal(app.shakeEngine.phase, 'IDLE');
+  app.destroy();
+});

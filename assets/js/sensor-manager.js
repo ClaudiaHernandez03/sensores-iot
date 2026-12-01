@@ -3,14 +3,16 @@
  * @description Gestor de sensores inerciales móviles (`deviceorientation` y `devicemotion`)
  * para la Práctica 5.2: Electrónica Sensorial para IoT.
  *
- * Características:
- * - Verificación de contexto seguro (HTTPS) y disponibilidad de APIs.
- * - Solicitud explícita de permisos en iOS (`requestPermission`) desde gesto de usuario.
- * - Manejo de lecturas `null`, denegación de permisos y detección de datos atrasados.
- * - Normalización según orientación de pantalla (`screen.orientation.angle`).
- * - Captura de postura neutral (tara) con diferencia circular para `alpha` (cruce 359°/0°).
- * - Filtro de ruido paso bajo (EMA) y proyección de aceleración al eje vertical del mundo.
- * - Retiro limpio de listeners al desactivar y soporte de simulación local para escritorio.
+ * Corrección de estabilidad:
+ * - Diferencia directa por eje respecto al neutral calibrado (sin acoplamiento matricial
+ *   entre `alpha` horizontal y `gamma` cuando el teléfono se sostiene inclinado ~45°).
+ * - Diferencia circular para `alpha` (cruce 359° <-> 0°) y normalización de pantalla.
+ * - Separación explícita entre lecturas RAW (`rawOrientation`, `relativeRaw`) y filtradas (`orientation`).
+ * - Emisión desacoplada por fuente (`source: 'orientation' | 'motion' | 'stale' | 'simulated'`)
+ *   para evitar procesar el doble de eventos y no re-alimentar aceleraciones viejas al motor de sacudidas.
+ * - Filtro EMA suave y rechazo de picos anómalos de gimbal lock.
+ * - Estimación de gravedad desde orientación (no filtro lento) y medición de velocidad angular
+ *   para descartar inclinaciones como falsas sacudidas.
  */
 
 import { APP_CONFIG } from './config.js';
@@ -23,6 +25,9 @@ export const SENSOR_STATUS = Object.freeze({
   UNAVAILABLE: 'NO_DISPONIBLE',
   ERROR: 'ERROR'
 });
+
+const DEG = Math.PI / 180;
+const GRAVITY_MS2 = 9.81;
 
 /**
  * Normaliza un ángulo en grados al rango [-180, 180].
@@ -62,27 +67,61 @@ export function normalizeScreenXY(x, y, screenAngleDeg = 0) {
 }
 
 /**
- * Proyecta el vector de aceleración lineal del marco del teléfono `(ax, ay, az)`
- * al eje vertical del mundo (Z-up) usando `beta` y `gamma` en grados.
- * @param {number} ax
- * @param {number} ay
- * @param {number} az
+ * Reasigna los ángulos (beta, gamma) según la orientación de la pantalla (0, 90, 180, 270).
+ * @param {{alpha:number,beta:number,gamma:number}} raw
+ * @param {number} screenAngleDeg
+ * @returns {{alpha:number,beta:number,gamma:number}}
+ */
+export function remapForScreen(raw, screenAngleDeg = 0) {
+  const angle = ((Number(screenAngleDeg) % 360) + 360) % 360;
+  if (angle === 90) return { alpha: raw.alpha, beta: -raw.gamma, gamma: raw.beta };
+  if (angle === 270) return { alpha: raw.alpha, beta: raw.gamma, gamma: -raw.beta };
+  if (angle === 180) return { alpha: raw.alpha, beta: -raw.beta, gamma: -raw.gamma };
+  return { alpha: raw.alpha, beta: raw.beta, gamma: raw.gamma };
+}
+
+/**
+ * Calcula la orientación relativa eje por eje respecto al neutral calibrado:
+ * - alpha: diferencia circular (evita salto 359° <-> 0° y no contamina gamma al sostener el teléfono a 45°).
+ * - beta y gamma: diferencia directa normalizada a [-180, 180].
+ * @param {{alpha:number,beta:number,gamma:number}} neutral
+ * @param {{alpha:number,beta:number,gamma:number}} current
+ * @returns {{alpha:number,beta:number,gamma:number}}
+ */
+export function relativeOrientation(neutral, current) {
+  const round2 = (v) => Math.round(v * 100) / 100 + 0;
+  return {
+    alpha: round2(circularAngleDiff(current.alpha, neutral.alpha)),
+    beta: round2(normalizeAngle180(current.beta - neutral.beta)),
+    gamma: round2(normalizeAngle180(current.gamma - neutral.gamma))
+  };
+}
+
+/**
+ * Vector unitario “arriba” del mundo expresado en el marco del dispositivo (marco natural).
+ * Reposo plano (beta=0, gamma=0) => (0, 0, 1).
  * @param {number} betaDeg
  * @param {number} gammaDeg
+ * @returns {{x:number,y:number,z:number}}
+ */
+export function upVectorFromOrientation(betaDeg = 0, gammaDeg = 0) {
+  const b = (Number(betaDeg) || 0) * DEG;
+  const g = (Number(gammaDeg) || 0) * DEG;
+  return {
+    x: -Math.sin(g),
+    y: Math.sin(b) * Math.cos(g),
+    z: Math.cos(b) * Math.cos(g)
+  };
+}
+
+/**
+ * Proyecta un vector de aceleración lineal del marco del teléfono `(ax, ay, az)`
+ * al eje vertical del mundo (Z-up) usando `beta` y `gamma` en grados.
  * @returns {number} Aceleración vertical en el marco del mundo (m/s²)
  */
 export function projectToWorldVertical(ax, ay, az, betaDeg = 0, gammaDeg = 0) {
-  const deg2rad = Math.PI / 180;
-  const b = (Number(betaDeg) || 0) * deg2rad;
-  const g = (Number(gammaDeg) || 0) * deg2rad;
-
-  // Vector unitario vertical del mundo expresado en el marco local del dispositivo:
-  // En reposo plano (beta=0, gamma=0): (0, 0, 1) -> devuelve az.
-  const gx = -Math.sin(g);
-  const gy = Math.sin(b) * Math.cos(g);
-  const gz = Math.cos(b) * Math.cos(g);
-
-  return ax * gx + ay * gy + az * gz;
+  const u = upVectorFromOrientation(betaDeg, gammaDeg);
+  return ax * u.x + ay * u.y + az * u.z;
 }
 
 export class SensorManager {
@@ -91,6 +130,7 @@ export class SensorManager {
    * @param {(reading: object) => void} [options.onReading]
    * @param {(status: string, meta?: object) => void} [options.onStatusChange]
    * @param {(msg: string, tag?: string) => void} [options.onLog]
+   * @param {(info: object) => void} [options.onScreenChange]
    * @param {number} [options.filterAlpha=APP_CONFIG.SENSOR_THRESHOLDS.NOISE_FILTER_ALPHA]
    */
   constructor({
@@ -110,11 +150,18 @@ export class SensorManager {
     this.isActive = false;
     this.isSimulated = false;
 
-    this.neutral = null; // { alpha, beta, gamma }
-    this.lastRawOrientation = null;
+    this.neutral = null; // { alpha, beta, gamma } en marco de pantalla actual
+    this.lastRawOrientation = null; // crudos del sensor (marco natural)
+    this.lastScreenOrientation = null; // remapeados al marco de pantalla
+    this.lastRelativeRaw = { alpha: 0, beta: 0, gamma: 0 };
     this.filteredOrientation = { alpha: 0, beta: 0, gamma: 0 };
     this.filteredAccel = { x: 0, y: 0, z: 0, worldVertical: 0 };
-    this.gravityEstimate = { x: 0, y: 0, z: 9.81, initialized: false };
+
+    this._gravityDotMean = null;
+    this._prevRel = null;
+    this._prevRelAt = null;
+    this._estimatedRateDegS = 0;
+    this._eventRateDegS = 0;
 
     this.lastOrientationAt = 0;
     this.lastMotionAt = 0;
@@ -190,9 +237,15 @@ export class SensorManager {
     this.isActive = true;
     this.neutral = null; // La calibración es SIEMPRE explícita (calibrateNeutral)
     this.lastRawOrientation = null;
+    this.lastScreenOrientation = null;
+    this.lastRelativeRaw = { alpha: 0, beta: 0, gamma: 0 };
     this.filteredOrientation = { alpha: 0, beta: 0, gamma: 0 };
     this.filteredAccel = { x: 0, y: 0, z: 0, worldVertical: 0 };
-    this.gravityEstimate = { x: 0, y: 0, z: 9.81, initialized: false };
+    this._gravityDotMean = null;
+    this._prevRel = null;
+    this._prevRelAt = null;
+    this._estimatedRateDegS = 0;
+    this._eventRateDegS = 0;
     this.lastOrientationAt = performance.now();
     this.lastMotionAt = performance.now();
 
@@ -235,16 +288,21 @@ export class SensorManager {
   }
 
   /**
-   * Captura la postura actual como punto neutral (tara).
+   * Captura la postura actual (remapeada al marco de pantalla) como punto neutral (tara).
    * @returns {boolean}
    */
   calibrateNeutral() {
-    if (!this.lastRawOrientation) {
+    const ref = this.lastScreenOrientation || this.lastRawOrientation;
+    if (!ref) {
       this._log('No hay lecturas válidas aún para calibrar el punto neutral.', 'warn');
       return false;
     }
-    this.neutral = { ...this.lastRawOrientation };
+    this.neutral = { ...ref };
+    this.lastRelativeRaw = { alpha: 0, beta: 0, gamma: 0 };
     this.filteredOrientation = { alpha: 0, beta: 0, gamma: 0 };
+    this._prevRel = null;
+    this._prevRelAt = null;
+    this._estimatedRateDegS = 0;
     this._log(
       `Neutral calibrado (α=${this.neutral.alpha.toFixed(1)}°, β=${this.neutral.beta.toFixed(1)}°, γ=${this.neutral.gamma.toFixed(1)}°).`,
       'success'
@@ -260,20 +318,21 @@ export class SensorManager {
     const now = performance.now();
     this.lastOrientationAt = now;
     this.lastMotionAt = now;
+    this._eventRateDegS = 0;
+    this._estimatedRateDegS = 0;
 
     if (!this.neutral) {
       this.neutral = { alpha: 0, beta: 0, gamma: 0 };
     }
     this.lastRawOrientation = { alpha, beta, gamma };
-    this.filteredOrientation = {
-      alpha: circularAngleDiff(alpha, this.neutral.alpha),
-      beta: normalizeAngle180(beta - this.neutral.beta),
-      gamma: normalizeAngle180(gamma - this.neutral.gamma)
-    };
+    this.lastScreenOrientation = { alpha, beta, gamma };
+    const rel = relativeOrientation(this.neutral, this.lastScreenOrientation);
+    this.lastRelativeRaw = rel;
+    this.filteredOrientation = { ...rel };
     const worldVertical = projectToWorldVertical(ax, ay, az, beta, gamma);
     this.filteredAccel = { x: ax, y: ay, z: az, worldVertical };
 
-    this._emitReading(now, true);
+    this._emitReading(now, 'simulated');
   }
 
   _getScreenAngle() {
@@ -296,102 +355,103 @@ export class SensorManager {
     const now = performance.now();
     this.lastOrientationAt = now;
 
-    const screenAngle = this._getScreenAngle();
-    let beta = Number(event.beta);
-    let gamma = Number(event.gamma);
-    const alpha = Number(event.alpha);
-
-    if (screenAngle === 90) {
-      [beta, gamma] = [-gamma, beta];
-    } else if (screenAngle === 270 || screenAngle === -90) {
-      [beta, gamma] = [gamma, -beta];
-    } else if (screenAngle === 180) {
-      beta = -beta;
-      gamma = -gamma;
-    }
-
-    this.lastRawOrientation = { alpha, beta, gamma };
+    const raw = { alpha: Number(event.alpha), beta: Number(event.beta), gamma: Number(event.gamma) };
+    const mapped = remapForScreen(raw, this._getScreenAngle());
+    this.lastRawOrientation = raw;
+    this.lastScreenOrientation = mapped;
 
     // Sin calibración explícita no hay valores relativos: se reporta isCalibrated=false
     if (!this.neutral) {
-      this._emitReading(now);
+      this._emitReading(now, 'orientation');
       return;
     }
 
-    const relAlpha = circularAngleDiff(alpha, this.neutral.alpha);
-    const relBeta = normalizeAngle180(beta - this.neutral.beta);
-    const relGamma = normalizeAngle180(gamma - this.neutral.gamma);
+    const rel = relativeOrientation(this.neutral, mapped);
+
+    // Rechazo de picos anómalos (ej. salto de gimbal lock > 75° en una sola muestra < 60 ms)
+    if (this._prevRel && this._prevRelAt !== null) {
+      const dt = now - this._prevRelAt;
+      if (dt > 0 && dt < 60) {
+        const jumpGamma = Math.abs(rel.gamma - this._prevRel.gamma);
+        const jumpAlpha = Math.abs(circularAngleDiff(rel.alpha, this._prevRel.alpha));
+        if (jumpGamma > 75 || jumpAlpha > 75) {
+          return;
+        }
+      }
+      if (dt > 0 && dt < 500) {
+        const d = Math.hypot(
+          circularAngleDiff(rel.alpha, this._prevRel.alpha),
+          rel.beta - this._prevRel.beta,
+          rel.gamma - this._prevRel.gamma
+        );
+        this._estimatedRateDegS = 0.6 * this._estimatedRateDegS + 0.4 * (d / (dt / 1000));
+      }
+    }
+
+    this._prevRel = rel;
+    this._prevRelAt = now;
+    this.lastRelativeRaw = rel;
 
     const k = this.filterAlpha;
+    const f = this.filteredOrientation;
     this.filteredOrientation = {
-      alpha: this.filteredOrientation.alpha + k * circularAngleDiff(relAlpha, this.filteredOrientation.alpha),
-      beta: this.filteredOrientation.beta + k * (relBeta - this.filteredOrientation.beta),
-      gamma: this.filteredOrientation.gamma + k * (relGamma - this.filteredOrientation.gamma)
+      alpha: f.alpha + k * circularAngleDiff(rel.alpha, f.alpha),
+      beta: f.beta + k * (rel.beta - f.beta),
+      gamma: f.gamma + k * (rel.gamma - f.gamma)
     };
 
-    this._emitReading(now, true);
+    this._emitReading(now, 'orientation');
   }
 
   _handleMotion(event) {
     if (!this.isActive) return;
     const now = performance.now();
 
-    let rawX = null;
-    let rawY = null;
-    let rawZ = null;
+    const raw = this.lastRawOrientation || { alpha: 0, beta: 0, gamma: 0 };
+    const finite3 = (v) => v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
 
-    if (
-      event.acceleration &&
-      Number.isFinite(event.acceleration.x) &&
-      Number.isFinite(event.acceleration.y) &&
-      Number.isFinite(event.acceleration.z)
-    ) {
-      rawX = Number(event.acceleration.x);
-      rawY = Number(event.acceleration.y);
-      rawZ = Number(event.acceleration.z);
-    } else if (
-      event.accelerationIncludingGravity &&
-      Number.isFinite(event.accelerationIncludingGravity.x) &&
-      Number.isFinite(event.accelerationIncludingGravity.y) &&
-      Number.isFinite(event.accelerationIncludingGravity.z)
-    ) {
-      const gx = Number(event.accelerationIncludingGravity.x);
-      const gy = Number(event.accelerationIncludingGravity.y);
-      const gz = Number(event.accelerationIncludingGravity.z);
+    let lin = null;
+    let worldVertical = null;
 
-      if (!this.gravityEstimate.initialized) {
-        this.gravityEstimate = { x: gx, y: gy, z: gz, initialized: true };
-      } else {
-        const alphaG = 0.8;
-        this.gravityEstimate.x = alphaG * this.gravityEstimate.x + (1 - alphaG) * gx;
-        this.gravityEstimate.y = alphaG * this.gravityEstimate.y + (1 - alphaG) * gy;
-        this.gravityEstimate.z = alphaG * this.gravityEstimate.z + (1 - alphaG) * gz;
-      }
-
-      rawX = gx - this.gravityEstimate.x;
-      rawY = gy - this.gravityEstimate.y;
-      rawZ = gz - this.gravityEstimate.z;
+    if (finite3(event.acceleration)) {
+      lin = { x: Number(event.acceleration.x), y: Number(event.acceleration.y), z: Number(event.acceleration.z) };
+      worldVertical = projectToWorldVertical(lin.x, lin.y, lin.z, raw.beta, raw.gamma);
+    } else if (finite3(event.accelerationIncludingGravity)) {
+      const a = event.accelerationIncludingGravity;
+      const u = upVectorFromOrientation(raw.beta, raw.gamma);
+      const dot = a.x * u.x + a.y * u.y + a.z * u.z;
+      this._gravityDotMean = this._gravityDotMean === null ? dot : 0.98 * this._gravityDotMean + 0.02 * dot;
+      const s = this._gravityDotMean >= 0 ? 1 : -1;
+      lin = {
+        x: s * a.x - GRAVITY_MS2 * u.x,
+        y: s * a.y - GRAVITY_MS2 * u.y,
+        z: s * a.z - GRAVITY_MS2 * u.z
+      };
+      worldVertical = s * dot - GRAVITY_MS2;
     }
 
-    if (rawX === null || rawY === null || rawZ === null) {
+    if (!lin) {
       return; // Datos nulos/no numéricos: NO refrescan la frescura del acelerómetro
     }
     this.lastMotionAt = now;
 
-    const rotated = normalizeScreenXY(rawX, rawY, this._getScreenAngle());
-    const beta = this.lastRawOrientation?.beta ?? 0;
-    const gamma = this.lastRawOrientation?.gamma ?? 0;
-    const worldVertical = projectToWorldVertical(rotated.x, rotated.y, rawZ, beta, gamma);
+    const rr = event.rotationRate;
+    this._eventRateDegS =
+      rr && Number.isFinite(rr.alpha) && Number.isFinite(rr.beta) && Number.isFinite(rr.gamma)
+        ? Math.hypot(rr.alpha, rr.beta, rr.gamma)
+        : 0;
 
-    const k = 0.5;
+    const shown = normalizeScreenXY(lin.x, lin.y, this._getScreenAngle());
+    const k = 0.45;
+    const f = this.filteredAccel;
     this.filteredAccel = {
-      x: this.filteredAccel.x + k * (rotated.x - this.filteredAccel.x),
-      y: this.filteredAccel.y + k * (rotated.y - this.filteredAccel.y),
-      z: this.filteredAccel.z + k * (rawZ - this.filteredAccel.z),
-      worldVertical: this.filteredAccel.worldVertical + k * (worldVertical - this.filteredAccel.worldVertical)
+      x: f.x + k * (shown.x - f.x),
+      y: f.y + k * (shown.y - f.y),
+      z: f.z + k * (lin.z - f.z),
+      worldVertical: f.worldVertical + k * (worldVertical - f.worldVertical)
     };
 
-    this._emitReading(now, true);
+    this._emitReading(now, 'motion');
   }
 
   _checkStaleData() {
@@ -399,7 +459,7 @@ export class SensorManager {
     const now = performance.now();
     const limit = APP_CONFIG.SENSOR_LOSS_TIMEOUT_MS;
     if (now - this.lastOrientationAt > limit || now - this.lastMotionAt > limit) {
-      this._emitReading(now);
+      this._emitReading(now, 'stale');
     }
   }
 
@@ -411,13 +471,17 @@ export class SensorManager {
     if (!this.isActive) return;
     const hadNeutral = Boolean(this.neutral);
     this.neutral = null;
+    this.lastScreenOrientation = null;
+    this.lastRelativeRaw = { alpha: 0, beta: 0, gamma: 0 };
     this.filteredOrientation = { alpha: 0, beta: 0, gamma: 0 };
     this.filteredAccel = { x: 0, y: 0, z: 0, worldVertical: 0 };
+    this._prevRel = null;
+    this._prevRelAt = null;
     this._log('Cambio de orientación de pantalla: calibración descartada, recalibra el neutral.', 'warn');
     if (typeof this.onScreenChange === 'function') {
       this.onScreenChange({ angle: this._getScreenAngle(), hadNeutral });
     }
-    this._emitReading(performance.now());
+    this._emitReading(performance.now(), 'stale');
   }
 
   /** Sale del modo simulado y descarta su calibración. */
@@ -425,11 +489,13 @@ export class SensorManager {
     this.isSimulated = false;
     this.neutral = null;
     this.lastRawOrientation = null;
+    this.lastScreenOrientation = null;
+    this.lastRelativeRaw = { alpha: 0, beta: 0, gamma: 0 };
     this.filteredOrientation = { alpha: 0, beta: 0, gamma: 0 };
     this.filteredAccel = { x: 0, y: 0, z: 0, worldVertical: 0 };
   }
 
-  _emitReading(timestampMs) {
+  _emitReading(timestampMs, source = 'orientation') {
     if (typeof this.onReading !== 'function') return;
     const limit = APP_CONFIG.SENSOR_LOSS_TIMEOUT_MS;
     const orientationAge = timestampMs - this.lastOrientationAt;
@@ -437,13 +503,16 @@ export class SensorManager {
     const fresh = this.isSimulated || (orientationAge <= limit && motionAge <= limit);
     this.onReading({
       timestampMs,
+      source,
       hasSignal: fresh,
       isCalibrated: Boolean(this.neutral),
       isSimulated: this.isSimulated,
       orientationAgeMs: this.isSimulated ? 0 : orientationAge,
       motionAgeMs: this.isSimulated ? 0 : motionAge,
       screenAngle: this._getScreenAngle(),
+      rotationRateDegS: this.isSimulated ? 0 : Math.max(this._eventRateDegS, this._estimatedRateDegS),
       orientation: { ...this.filteredOrientation },
+      relativeRaw: { ...this.lastRelativeRaw },
       rawOrientation: this.lastRawOrientation ? { ...this.lastRawOrientation } : null,
       acceleration: { ...this.filteredAccel }
     });
