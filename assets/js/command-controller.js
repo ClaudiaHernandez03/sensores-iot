@@ -257,7 +257,9 @@ export class CommandController {
       dominantAxis: suspended ? 'SACUDIDA_Z' : (orientationEval.dominantAxis || 'SIN_SENAL'),
       isNeutral: Boolean(orientationEval.isNeutral) && !suspended,
       activeCommand: suspended || conflict ? null : orientationEval.activeCommand || null,
-      gesture: suspended ? 'SACUDIDA' : orientationEval.gesture || 'SIN_SENAL'
+      gesture: detected
+        ? (shakeEval.direction === 'UP' ? 'SUBIR_BRAZO' : 'BAJAR_BRAZO')
+        : (recognizing ? 'SACUDIDA' : (orientationEval.gesture || 'SIN_SENAL'))
     };
   }
 

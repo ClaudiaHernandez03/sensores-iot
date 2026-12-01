@@ -74,7 +74,8 @@ export const APP_CONFIG = Object.freeze({
     CABIN_DEADZONE_DEG: 15,      // Zona muerta general cabina (compatibilidad)
     ALPHA_DEADZONE_DEG: 15,      // Umbral independiente Alpha (Giro cabina izq / der)
     STABILITY_MS: 250,           // Estabilidad antes de disparar movimiento
-    SHAKE_THRESHOLD_MS2: 5,      // Umbral de aceleración vertical (m/s²)
+    SHAKE_THRESHOLD_MS2: 5,       // Umbral de primera fase de sacudida vertical (m/s²)
+    SHAKE_BRAKE_THRESHOLD_MS2: 2, // Umbral de frenado en sentido opuesto (más suave en mano real)
     SHAKE_WINDOW_MIN_MS: 100,    // Ventana mínima de frenado (ms)
     SHAKE_WINDOW_MAX_MS: 300,    // Ventana máxima de frenado (ms)
     SHAKE_LOCKOUT_MS: 800,       // Bloqueo anti-doble conteo (ms)

@@ -103,31 +103,31 @@ export class ShakeEngine {
     }
 
     const strong = Math.abs(a) >= t.SHAKE_THRESHOLD_MS2;
+    const brakeThreshold = t.SHAKE_BRAKE_THRESHOLD_MS2 ?? (t.SHAKE_THRESHOLD_MS2 * 0.4);
+    const isBrake = Math.abs(a) >= brakeThreshold && Math.sign(a) === -this.dir;
 
     if (this.phase === PHASE.ACCEL) {
       const elapsed = nowMs - this.startMs;
       if (elapsed > t.SHAKE_WINDOW_MAX_MS) {
         this._clearPhase(); // Sin frenado dentro de la ventana: gesto descartado
       } else {
-        if (strong) {
-          if (Math.sign(a) === -this.dir) {
-            if (elapsed >= t.SHAKE_WINDOW_MIN_MS) {
-              const direction = this.dir > 0 ? 'UP' : 'DOWN';
-              const peak = this.peak;
-              this.lockedUntil = nowMs + t.SHAKE_LOCKOUT_MS;
-              this._clearPhase();
-              return {
-                ...out,
-                detected: true,
-                direction,
-                peak,
-                activeCommand: direction === 'UP' ? this.catalog.ARM_UP : this.catalog.ARM_DOWN
-              };
-            }
-            // Frenado demasiado pronto: se ignora (rebote)
-          } else {
-            this.peak = Math.max(this.peak, Math.abs(a));
+        if (isBrake) {
+          if (elapsed >= t.SHAKE_WINDOW_MIN_MS) {
+            const direction = this.dir > 0 ? 'UP' : 'DOWN';
+            const peak = this.peak;
+            this.lockedUntil = nowMs + t.SHAKE_LOCKOUT_MS;
+            this._clearPhase();
+            return {
+              ...out,
+              detected: true,
+              direction,
+              peak,
+              activeCommand: direction === 'UP' ? this.catalog.ARM_UP : this.catalog.ARM_DOWN
+            };
           }
+          // Frenado demasiado pronto: se ignora (rebote)
+        } else if (strong && Math.sign(a) === this.dir) {
+          this.peak = Math.max(this.peak, Math.abs(a));
         }
         return {
           ...out,
