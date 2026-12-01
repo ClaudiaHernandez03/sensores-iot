@@ -182,6 +182,7 @@ main#app {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .btn-hold:hover {

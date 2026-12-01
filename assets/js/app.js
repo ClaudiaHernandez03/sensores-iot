@@ -292,25 +292,50 @@ export class SensorIoTApp {
   }
 
   async setEnableHeld(held) {
-    this.ui.setHold(held);
-    if (held && !this.controller.isLocalMode) {
-      if (!this.catalogReady) {
-        this.ui.log('No se puede armar: el catálogo vigente de RDS no está verificado.', 'warn');
-        this.ui.setHold(false);
-        return false;
-      }
-      if (!this.sensorManager.isActive || this.sensorManager.isSimulated) {
-        this.ui.log('No se puede armar: activa los sensores físicos del dispositivo.', 'warn');
-        this.ui.setHold(false);
-        return false;
-      }
-      if (!this.sensorManager.neutral || this.sensorManager.calibrationMode === 'SIMULATED') {
-        this.ui.log('No se puede armar: realiza primero la calibración física neutral.', 'warn');
+    const isHeld = Boolean(held);
+    if (isHeld) {
+      if (!this.controller.isLocalMode) {
+        if (!this.catalogReady) {
+          this.ui.log('No se puede armar: el catálogo vigente de RDS no está verificado.', 'warn');
+          this.ui.setHold(false);
+          return false;
+        }
+        if (!this.sensorManager.isActive || this.sensorManager.isSimulated) {
+          this.ui.log('No se puede armar: activa los sensores físicos del dispositivo.', 'warn');
+          this.ui.setHold(false);
+          return false;
+        }
+        if (!this.sensorManager.neutral || this.sensorManager.calibrationMode === 'SIMULATED') {
+          this.ui.log('No se puede armar: realiza primero la calibración física neutral.', 'warn');
+          this.ui.setHold(false);
+          return false;
+        }
+      } else if (this.sensorManager.isActive && !this.sensorManager.neutral) {
+        this.ui.log('Calibra primero la posición neutral antes de mantener habilitado.', 'warn');
         this.ui.setHold(false);
         return false;
       }
     }
-    const result = await this.controller.setEnableHeld(held);
+
+    this.ui.setHold(isHeld);
+    if (!isHeld) {
+      this._clearPulseTimer();
+      this.orientationEngine.reset();
+      this.shakeEngine.reset();
+      this._lastOrientationEval = null;
+      this._lastShakeEval = null;
+    }
+
+    const result = await this.controller.setEnableHeld(isHeld);
+    if (!isHeld) {
+      this.ui.renderPausedReading(this.lastReading);
+      this.ui.setCommand(this.controller.isLocalMode ? '[LOCAL] Detener (#0)' : 'Detenido (#0)');
+    } else if (this.controller.isLocalMode) {
+      this.ui.setFsm('LOCAL · HABILITADO');
+    }
+    if (!isHeld && this.controller.isLocalMode) {
+      this.ui.setFsm(SYSTEM_STATES.LOCAL);
+    }
     this._syncManualButtons();
     return result;
   }
@@ -388,9 +413,25 @@ export class SensorIoTApp {
 
   _onSensorReading(reading) {
     this.lastReading = reading;
+    const now = reading.timestampMs ?? this.nowMs();
+
+    // REGLA CRÍTICA DE HOMBRE MUERTO:
+    // Si es lectura de sensores físicos (no simulador de escritorio) y NO se mantiene presionado
+    // el botón de habilitación (`enableHeld === false`), NO se lee ni activa ningún eje ni comando.
+    if (!reading.isSimulated && !this.controller.enableHeld) {
+      this.orientationEngine.reset();
+      this.shakeEngine.reset();
+      this._lastOrientationEval = null;
+      this._lastShakeEval = null;
+      if (now - this._lastUiRenderAt >= 80) {
+        this._lastUiRenderAt = now;
+        this.ui.renderPausedReading(reading);
+        this.ui.setCommand(this.controller.isLocalMode ? '[LOCAL] Detener (#0)' : 'Detenido (#0)');
+      }
+      return Promise.resolve();
+    }
 
     // En sensores reales (~60-120 Hz), limitar el repintado DOM a ~16 Hz (60 ms) para fluidez móvil
-    const now = reading.timestampMs ?? this.nowMs();
     if (reading.isSimulated || now - this._lastUiRenderAt >= 60) {
       this._lastUiRenderAt = now;
       this.ui.renderReading(reading);

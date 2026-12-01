@@ -107,21 +107,42 @@ export class UiManager {
       this.el(`btn-manual-${key}`)?.addEventListener('click', () => call('onManual', key));
     }
 
-    // Habilitación mantenida: se suelta por cualquier vía (puntero, teclado, foco, cancelación)
+    // Habilitación mantenida: robusta en pantalla táctil móvil (no se suelta al inclinar/sacudir)
     const hold = this.el('btn-hold');
     if (hold) {
+      let activePointerId = null;
+      const hasCaptureApi = typeof hold.setPointerCapture === 'function';
+
       const press = (e) => {
         e?.preventDefault?.();
+        if (activePointerId !== null && e?.pointerId !== undefined && e.pointerId !== activePointerId) {
+          return;
+        }
+        activePointerId = e?.pointerId ?? 'mouse';
         try { hold.setPointerCapture?.(e?.pointerId); } catch { /* sin captura */ }
         call('onEnableHold', true);
       };
-      const release = () => call('onEnableHold', false);
+
+      const release = (e) => {
+        if (activePointerId !== null && e?.pointerId !== undefined && e.pointerId !== activePointerId) {
+          return;
+        }
+        activePointerId = null;
+        call('onEnableHold', false);
+      };
+
       hold.addEventListener('pointerdown', press);
       hold.addEventListener('pointerup', release);
       hold.addEventListener('pointercancel', release);
-      hold.addEventListener('pointerleave', release);
       hold.addEventListener('lostpointercapture', release);
-      hold.addEventListener('blur', release);
+      hold.addEventListener('touchstart', (e) => e?.preventDefault?.(), { passive: false });
+      if (!hasCaptureApi) {
+        hold.addEventListener('pointerleave', release);
+      }
+      hold.addEventListener('blur', () => {
+        activePointerId = null;
+        call('onEnableHold', false);
+      });
       hold.addEventListener('contextmenu', (e) => e?.preventDefault?.());
       hold.addEventListener('keydown', (e) => {
         if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
@@ -189,7 +210,63 @@ export class UiManager {
 
   setHold(held) {
     const btn = this.el('btn-hold');
-    if (btn) btn.classList.toggle('is-held', Boolean(held));
+    if (!btn) return;
+    const isHeld = Boolean(held);
+    btn.classList.toggle('is-held', isHeld);
+    btn.setAttribute('aria-pressed', isHeld ? 'true' : 'false');
+    btn.textContent = isHeld
+      ? 'CONTROL HABILITADO (SUELTA PARA DETENER)'
+      : 'MANTENER PARA HABILITAR CONTROL';
+  }
+
+  /**
+   * Muestra los ejes en pausa (0.0°) cuando el botón de habilitación NO está presionado,
+   * conservando visible el estado de calibración física y RAW para diagnóstico.
+   */
+  renderPausedReading(reading) {
+    const raw = reading?.rawOrientation || null;
+    const neu = reading?.neutralOrientation || null;
+
+    this.setText('val-alpha', '0.0°');
+    this.setText('val-beta', '0.0°');
+    this.setText('val-gamma', '0.0°');
+    this.setText('val-ax', '0.00 m/s²');
+    this.setText('val-ay', '0.00 m/s²');
+    this.setText('val-az', '0.00 m/s²');
+    this.setText('val-vert', '0.00 m/s²');
+    this.setText('val-rel-raw', 'En pausa (mantén habilitado)');
+
+    if (reading?.isSimulated) {
+      this.setText('val-raw-ori', 'Simulado (sin sensor físico)');
+    } else if (raw && Number.isFinite(raw.alpha)) {
+      this.setText('val-raw-ori', `${formatDeg(raw.alpha)} / ${formatDeg(raw.beta)} / ${formatDeg(raw.gamma)}`);
+    }
+
+    if (neu && Number.isFinite(neu.alpha)) {
+      const tag = reading?.isSimulated ? ' (sim)' : '';
+      this.setText('val-neutral-ori', `${formatDeg(neu.alpha)} / ${formatDeg(neu.beta)} / ${formatDeg(neu.gamma)}${tag}`);
+    } else {
+      this.setText('val-neutral-ori', 'Sin calibrar');
+    }
+
+    if (reading?.isCalibrated) {
+      if (reading.isSimulated || reading.calibrationMode === 'SIMULATED') {
+        this.setBadge('val-cal', 'info', 'Calibrado (simulado)');
+      } else {
+        this.setBadge('val-cal', 'ok', 'Calibrado (físico)');
+      }
+    }
+
+    const phone = this.el('phone-body');
+    if (phone) phone.style.transform = 'rotateX(0deg) rotateY(0deg) rotateZ(0deg)';
+    const needle = this.el('compass-needle');
+    if (needle) needle.setAttribute('transform', 'rotate(0 60 60)');
+
+    const lamp = this.el('neutral-lamp');
+    if (lamp) lamp.className = 'neutral-lamp is-nosignal';
+    this.setText('neutral-text', 'Pausado (sin pulsar)');
+    this.setBadge('val-axis', 'unknown', 'INHABILITADO');
+    this.setText('val-gesture', 'MANTÉN PULSADO');
   }
 
   setCatalogInfo(text, level = 'unknown') {

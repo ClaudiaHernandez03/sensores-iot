@@ -791,30 +791,45 @@ test('STB-09 neutral obligatorio antes de cambiar de movimiento en la aplicació
   app.destroy();
 });
 
-test('STB-10 Modo Local aplica estabilidad de 250 ms y retiene pulso de sacudida por 500 ms', async () => {
+test('STB-10 Modo Local exige mantener habilitado, aplica estabilidad de 250 ms y pulso de 500 ms', async () => {
   const { app, doc, sm } = await setupApp();
   await app.toggleSensors();
   app.calibrate();
 
+  // 1. SIN presionar el botón de habilitación: mover o sacudir el teléfono NO lee ejes ni activa comandos
+  await sm.emitRealReading(900, { beta: -30, gamma: 20, alpha: 25, az: 9 });
+  await sm.emitRealReading(1250, { beta: -30, gamma: 20, alpha: 25, az: -9 });
+  assert.equal(doc.getElementById('val-alpha').textContent, '0.0°');
+  assert.equal(doc.getElementById('val-beta').textContent, '0.0°');
+  assert.equal(doc.getElementById('val-gamma').textContent, '0.0°');
+  assert.equal(doc.getElementById('val-axis').textContent, 'INHABILITADO');
+  assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Detener (#0)');
+
+  // 2. Al MANTENER presionado el botón: exige neutral inicial y luego aplica estabilidad de 250 ms
+  await app.setEnableHeld(true);
+  await sm.emitRealReading(1300, {}); // confirma neutral inicial
+
   // Inclinación breve (< 250 ms) en Modo Local NO cambia el comando interpretado
-  await sm.emitRealReading(1000, {});
-  await sm.emitRealReading(1100, { beta: -20 });
+  await sm.emitRealReading(1400, { beta: -20 });
   assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Detener (#0)');
 
   // Al cumplir 250 ms estables sí muestra Avanzar
-  await sm.emitRealReading(1360, { beta: -20 });
+  await sm.emitRealReading(1660, { beta: -20 });
   assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Avanzar (#9)');
 
   // Volver a neutral y disparar sacudida arriba => se mantiene visible durante el pulso de 500 ms
-  await sm.emitRealReading(1400, {});
-  await sm.emitRealReading(1500, { az: 8 });
-  await sm.emitRealReading(1650, { az: -8 });
+  await sm.emitRealReading(1700, {});
+  await sm.emitRealReading(1800, { az: 8 });
+  await sm.emitRealReading(1950, { az: -8 });
   assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Mover brazo arriba (#1)');
 
-  await sm.emitRealReading(1900, {}); // +250 ms dentro del pulso de 500 ms: sigue visible
+  await sm.emitRealReading(2200, {}); // +250 ms dentro del pulso de 500 ms: sigue visible
   assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Mover brazo arriba (#1)');
 
-  await sm.emitRealReading(2200, {}); // tras 500 ms: vuelve a Detener (#0)
+  // 3. Al SOLTAR el botón de habilitación: congela ejes en 0.0° y vuelve a Detener (#0) de inmediato
+  await app.setEnableHeld(false);
+  assert.equal(doc.getElementById('val-beta').textContent, '0.0°');
+  assert.equal(doc.getElementById('val-axis').textContent, 'INHABILITADO');
   assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Detener (#0)');
   app.destroy();
 });

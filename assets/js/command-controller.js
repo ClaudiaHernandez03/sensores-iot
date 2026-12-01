@@ -170,8 +170,14 @@ export class CommandController {
     this.enableHeld = Boolean(held);
 
     if (!held) {
+      this._localActive = null;
+      this._localCandidate = null;
+      this._localPulse = null;
+      this._localRequireNeutral = true;
       if (this.isLive()) {
         await this.forceDisarm('HABILITACION_SOLTADA');
+      } else if (this.isLocalMode) {
+        this.log('[LOCAL] Habilitación soltada -> lectura pausada y Detener [Cod: 0].', 'info');
       }
       if (this.state === SYSTEM_STATES.ERROR) {
         this.setState(this.isLocalMode ? SYSTEM_STATES.LOCAL : SYSTEM_STATES.DESARMADO);
@@ -181,7 +187,11 @@ export class CommandController {
     }
 
     if (this.isLocalMode) {
-      this.log('Modo local: la habilitación no transmite.', 'warn');
+      this._localActive = null;
+      this._localCandidate = null;
+      this._localPulse = null;
+      this._localRequireNeutral = true;
+      this.log('[LOCAL] Habilitación mantenida activa (lectura de ejes habilitada, sin envíos a AWS).', 'info');
       return false;
     }
     if (this.armBlocked) {
@@ -256,11 +266,11 @@ export class CommandController {
    * pulso de sacudida (500 ms) y neutral obligatorio, sin emitir peticiones de red.
    */
   _updateLocalPreview(evaluation, nowMs) {
-    if (!evaluation.hasSignal || evaluation.invalid) {
+    if (!this.enableHeld || !evaluation.hasSignal || evaluation.invalid) {
       this._localActive = null;
       this._localCandidate = null;
       this._localPulse = null;
-      this._localRequireNeutral = false;
+      this._localRequireNeutral = true;
       return null;
     }
 
