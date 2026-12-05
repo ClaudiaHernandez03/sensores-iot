@@ -832,10 +832,10 @@ test('STB-10 Modo Local exige mantener habilitado, aplica estabilidad de 250 ms 
   await sm.emitRealReading(1660, { beta: -20 });
   assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Avanzar (#9)');
 
-  // Volver a neutral y disparar sacudida arriba (impulso +, frenado -) => retenido durante el pulso estable de 1400 ms
+  // Volver a neutral y disparar sacudida arriba (con SHAKE_SIGN=-1: impulso -, frenado +) => retenido durante el pulso estable de 1400 ms
   await sm.emitRealReading(1700, {});
-  await sm.emitRealReading(1800, { az: 3.0 });
-  await sm.emitRealReading(1950, { az: -2.0 });
+  await sm.emitRealReading(1800, { az: -3.0 });
+  await sm.emitRealReading(1950, { az: 2.0 });
   assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Mover brazo arriba (#1)');
 
   await sm.emitRealReading(2700, {}); // +750 ms dentro del pulso de 1400 ms: sigue estable y visible
@@ -847,4 +847,87 @@ test('STB-10 Modo Local exige mantener habilitado, aplica estabilidad de 250 ms 
   assert.equal(doc.getElementById('val-axis').textContent, 'INHABILITADO');
   assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Detener (#0)');
   app.destroy();
+});
+
+test('STB-11 Corrección de signo de brazo: arriba => ARM_UP(#1), abajo => ARM_DOWN(#3), pulso -> DETENER(#0) y WSS sin afectar otros ejes', async () => {
+  const { app, doc, api, ws, sm, setNow, setEpoch } = await setupApp();
+  try {
+    await ws.emitState(WS_STATES.ONLINE);
+    await app.toggleSensors();
+    app.calibrate();
+    await app.setMode(false);
+    await app.setEnableHeld(true);
+
+    const moves = () => api.calls.filter((c) => c.path === '/api/movimientos');
+    const stops = () => api.calls.filter((c) => c.path === '/api/vehiculos/1/detener');
+
+    // Neutral inicial no genera comandos
+    setNow(1000);
+    await sm.emitRealReading(1000, {});
+    assert.equal(moves().length, 0);
+
+    // 1. Movimiento hacia arriba (con SHAKE_SIGN=-1: primer impulso negativo, frenado positivo) => ARM_UP (#1)
+    setEpoch(Date.parse('2026-12-05T20:10:00.000Z'));
+    setNow(1100);
+    await sm.emitRealReading(1100, { az: -3.0 });
+    setNow(1220);
+    await sm.emitRealReading(1220, { az: 2.0 });
+    assert.equal(moves().length, 1);
+    assert.equal(moves()[0].commandId, 101);
+    assert.equal(doc.getElementById('val-request').textContent.includes('id:101, cod:1'), true);
+
+    // Simular evento WebSocket recibido y correlacionado para ARM_UP
+    ws.emitEvent({
+      tipo: 'movimiento_individual',
+      id_vehiculo: 1,
+      id_comando: 101,
+      codigo: 1,
+      comando: 'Mover brazo arriba',
+      orden_id: 601,
+      origen: APP_CONFIG.COMMAND_ORIGIN,
+      timestamp: '2026-12-05T20:10:00.090Z'
+    });
+    assert.equal(doc.getElementById('val-wss').textContent.includes('orden=601'), true);
+    assert.equal(doc.getElementById('val-wss-corr').textContent.includes('Correlacionado'), true);
+
+    // Pequeña oscilación dentro de lockout (1500 ms) no genera comando duplicado
+    setNow(1350);
+    await sm.emitRealReading(1350, { az: 2.2 });
+    setNow(1480);
+    await sm.emitRealReading(1480, { az: -2.0 });
+    assert.equal(moves().length, 1);
+
+    // Esperar fin de pulso (1400 ms + 15 ms margen) => debe enviar DETENER automáticamente (comportamiento por pulsos conservado)
+    setNow(2900);
+    await new Promise((r) => setTimeout(r, 1460));
+    assert.equal(stops().length >= 1, true);
+
+    // Neutral tras pulso
+    await sm.emitRealReading(2900, {});
+
+    // 2. Movimiento hacia abajo (con SHAKE_SIGN=-1: primer impulso positivo, frenado negativo) => ARM_DOWN (#3)
+    setEpoch(Date.parse('2026-12-05T20:10:03.000Z'));
+    setNow(3000);
+    await sm.emitRealReading(3000, { az: 3.0 });
+    setNow(3120);
+    await sm.emitRealReading(3120, { az: -2.0 });
+    assert.equal(moves().length, 2);
+    assert.equal(moves()[1].commandId, 103);
+    assert.equal(doc.getElementById('val-request').textContent.includes('id:103, cod:3'), true);
+
+    ws.emitEvent({
+      tipo: 'movimiento_individual',
+      id_vehiculo: 1,
+      id_comando: 103,
+      codigo: 3,
+      comando: 'Mover brazo abajo',
+      orden_id: 602,
+      origen: APP_CONFIG.COMMAND_ORIGIN,
+      timestamp: '2026-12-05T20:10:03.090Z'
+    });
+    assert.equal(doc.getElementById('val-wss').textContent.includes('orden=602'), true);
+    assert.equal(doc.getElementById('val-wss-corr').textContent.includes('Correlacionado'), true);
+  } finally {
+    app.destroy();
+  }
 });

@@ -88,7 +88,7 @@ export const APP_CONFIG = Object.freeze({
 
   // 6.B Ajuste de sensibilidad vertical para elevación/bajada corta (5 a 10 cm rápidos) en teléfono real
   MOBILE_SHAKE_THRESHOLDS: Object.freeze({
-    SHAKE_SIGN: 1,                 // + arriba => Mover brazo arriba (#1); - abajo => Mover brazo abajo (#3)
+    SHAKE_SIGN: -1,                // Signo invertido respecto a rawA: arriba => Mover brazo arriba (#1); abajo => Mover brazo abajo (#3)
     SHAKE_THRESHOLD_MS2: 1.8,      // Capta siempre la PRIMERA fase (impulso inicial) y no el frenado final
     SHAKE_BRAKE_THRESHOLD_MS2: 1.5,// Frenado en sentido contrario al detener el movimiento corto
     SHAKE_WINDOW_MIN_MS: 45,       // Permite frenado rápido de movimientos cortos (50-100 ms)

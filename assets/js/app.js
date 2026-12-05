@@ -382,7 +382,8 @@ export class SensorIoTApp {
       this.ui.log('Simulador bloqueado (modo red o sensores físicos activos).', 'warn');
       return;
     }
-    const peak = direction === 'DOWN' ? -8 : 8;
+    const shakeSign = this.shakeEngine?.thresholds?.SHAKE_SIGN ?? 1;
+    const peak = (direction === 'DOWN' ? -8 : 8) * shakeSign;
     const base = this.sensorManager.lastRelativeRaw || { alpha: 0, beta: 0, gamma: 0 };
     const t0 = this.nowMs();
     this._evaluateAndFeed(
