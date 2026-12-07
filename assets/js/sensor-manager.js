@@ -1,7 +1,7 @@
 /**
  * @file sensor-manager.js
  * @description Gestor de sensores inerciales móviles (`deviceorientation` y `devicemotion`)
- * para la Práctica 5.2: Electrónica Sensorial para IoT.
+ * para el módulo de control sensorial IoT.
  *
  * Arquitectura matemática validada:
  * 1. Convierte `(alpha, beta, gamma)` W3C (orden intrínseco Z-X'-Y'') + `screen.orientation.angle`

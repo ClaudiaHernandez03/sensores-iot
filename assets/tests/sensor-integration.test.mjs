@@ -1,5 +1,6 @@
 /**
- * Pruebas integrales Etapas 3 y 4 (node:test, sin dependencias).
+ * Pruebas de integración de sensores, red y UI (node:test, sin dependencias).
+ * Ejecutar: node --test assets/tests/sensor-integration.test.mjs
  * Cubre: catálogo dinámico RDS, controles táctiles, errores de API, eventos WSS,
  * estados de interfaz (textContent/XSS), permisos denegados, datos nulos/atrasados,
  * cambio de orientación de pantalla, pérdida/recuperación de conexión y flujo completo.
@@ -14,12 +15,12 @@ import {
   extractCommandList,
   resolveCatalogFromRds,
   missingRequiredCommands
-} from '../assets/js/config.js';
-import { WS_STATES, classifyWsEvent, correlateWsEvent } from '../assets/js/ws-client.js';
-import { SensorManager, SENSOR_STATUS } from '../assets/js/sensor-manager.js';
-import { SYSTEM_STATES } from '../assets/js/command-controller.js';
-import { UiManager } from '../assets/js/ui.js';
-import { createApp } from '../assets/js/app.js';
+} from '../js/config.js';
+import { WS_STATES, classifyWsEvent, correlateWsEvent } from '../js/ws-client.js';
+import { SensorManager, SENSOR_STATUS } from '../js/sensor-manager.js';
+import { SYSTEM_STATES } from '../js/command-controller.js';
+import { UiManager } from '../js/ui.js';
+import { createApp } from '../js/app.js';
 
 /* ============================ FAKES LIGEROS ============================ */
 
@@ -596,9 +597,9 @@ test('INT-08 simulador de escritorio bloqueado en modo red (no inyecta ni transm
 
 /* ============================ ESTABILIDAD EN TELÉFONO REAL ============================ */
 
-import { relativeOrientation } from '../assets/js/sensor-manager.js';
-import { OrientationEngine } from '../assets/js/orientation-engine.js';
-import { ShakeEngine } from '../assets/js/shake-engine.js';
+import { relativeOrientation } from '../js/sensor-manager.js';
+import { OrientationEngine } from '../js/orientation-engine.js';
+import { ShakeEngine } from '../js/shake-engine.js';
 
 test('STB-01 giro horizontal (alpha +30°) sosteniendo teléfono a beta=45° NO contamina gamma ni genera conflicto', () => {
   const rel = relativeOrientation(
@@ -686,7 +687,7 @@ import {
   quaternionRelativeAngles,
   upVectorFromOrientation,
   CALIBRATION_MODES
-} from '../assets/js/sensor-manager.js';
+} from '../js/sensor-manager.js';
 
 test('STB-05 cuaterniones sin gimbal lock al cruzar beta=90° (vertical)', () => {
   const rel = relativeOrientation(

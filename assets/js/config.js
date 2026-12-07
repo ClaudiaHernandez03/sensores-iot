@@ -1,15 +1,11 @@
 /**
  * @file config.js
- * @description Configuración centralizada para la Práctica 5.2: Electrónica Sensorial para IoT.
- * Contratos reales de AWS (FastAPI + Amazon RDS MySQL + WSS) reutilizados de 4.1 / 5.1.
- * Publicación prevista en GitHub Pages (HTTPS) sin API Key en frontend.
+ * @description Configuración centralizada para la plataforma de control sensorial IoT.
+ * Contratos de infraestructura AWS (FastAPI + MySQL + WSS) sin API Key en frontend.
  */
 
 export const APP_CONFIG = Object.freeze({
-  PROJECT_NAME: 'Electrónica Sensorial para IoT · Práctica 5.2',
-  DEVELOPER_NAME: 'Claudia America Hernandez Jimenez',
-  DEVELOPER_ID: 'L21200607',
-  ACADEMIC_YEAR: 2026,
+  PROJECT_NAME: 'Control Sensorial IoT',
   APP_VERSION: '0.1.0',
   COMMAND_ORIGIN: 'MOBILE_SENSOR_APP',
 

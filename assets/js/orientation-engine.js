@@ -1,6 +1,6 @@
 /**
  * @file orientation-engine.js
- * @description Motor PURO de interpretación de orientación (sin DOM, sin red) para la Práctica 5.2.
+ * @description Motor PURO de interpretación de orientación (sin DOM, sin red) para control sensorial IoT.
  *
  * Entrada: ángulos RELATIVOS al neutral `{ alpha, beta, gamma }` en grados (ya calibrados por
  * `sensor-manager.js`, con diferencia circular en alpha).

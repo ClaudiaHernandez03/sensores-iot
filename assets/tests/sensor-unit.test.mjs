@@ -1,16 +1,16 @@
 /**
- * Pruebas sintéticas Etapa 2 (node:test, sin dependencias).
- * Ejecutar: node --test tests/
+ * Pruebas unitarias de sensores y controlador (node:test, sin dependencias).
+ * Ejecutar: node --test assets/tests/sensor-unit.test.mjs
  * Todas usan muestras sintéticas y tiempo simulado; no tocan red, API ni hardware.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { APP_CONFIG } from '../assets/js/config.js';
-import { OrientationEngine, GESTURES, updateDirection } from '../assets/js/orientation-engine.js';
-import { ShakeEngine } from '../assets/js/shake-engine.js';
-import { CommandController, SYSTEM_STATES } from '../assets/js/command-controller.js';
-import { SensorManager, circularAngleDiff } from '../assets/js/sensor-manager.js';
+import { APP_CONFIG } from '../js/config.js';
+import { OrientationEngine, GESTURES, updateDirection } from '../js/orientation-engine.js';
+import { ShakeEngine } from '../js/shake-engine.js';
+import { CommandController, SYSTEM_STATES } from '../js/command-controller.js';
+import { SensorManager, circularAngleDiff } from '../js/sensor-manager.js';
 
 const C = APP_CONFIG.CATALOG;
 

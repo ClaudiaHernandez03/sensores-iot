@@ -1,6 +1,6 @@
 /**
  * @file command-controller.js
- * @description Controlador de seguridad (FSM determinista) para la Práctica 5.2.
+ * @description Controlador de seguridad (FSM determinista) para el módulo de sensores IoT.
  * No accede al DOM ni a la red: el envío real se inyecta con `onDispatchCommand` (DIP).
  *
  * Estados:

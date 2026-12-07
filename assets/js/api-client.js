@@ -1,7 +1,7 @@
 /**
  * @file api-client.js
  * @description Cliente HTTP REST modular para interactuar con la API FastAPI en AWS.
- * Reutiliza el esquema sin x-api-key de las prácticas 4.1 y 5.1, con AbortController y timeouts.
+ * Cliente HTTP REST con AbortController y timeouts configurables.
  */
 
 import { APP_CONFIG, buildApiUrl } from './config.js';

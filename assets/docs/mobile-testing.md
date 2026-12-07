@@ -1,4 +1,4 @@
-# Guía de Pruebas en Teléfono Real y Correlación WSS — Práctica 5.2
+# Guía de Pruebas en Teléfono Real y Correlación WSS
 
 ## 1. Requisitos previos
 

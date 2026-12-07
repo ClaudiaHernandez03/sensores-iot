@@ -1,6 +1,6 @@
 /**
  * @file shake-engine.js
- * @description Motor PURO de detección de sacudida vertical (sin DOM, sin red) para la Práctica 5.2.
+ * @description Motor PURO de detección de sacudida vertical (sin DOM, sin red) para control sensorial IoT.
  *
  * Entrada: aceleración vertical del mundo (`worldVertical`, m/s², positiva hacia arriba, sin gravedad)
  * y tiempo monotónico `nowMs`.

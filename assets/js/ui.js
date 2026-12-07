@@ -1,6 +1,6 @@
 /**
  * @file ui.js
- * @description Capa de vista de la Práctica 5.2 (Bootstrap 5 + DOM). NO contiene lógica de control:
+ * @description Capa de vista del módulo sensorial IoT (Bootstrap 5 + DOM). NO contiene lógica de control:
  * solo pinta estados y reenvía acciones del usuario mediante handlers (DIP).
  *
  * Seguridad: todo texto dinámico (incluidos mensajes remotos del servidor y de WSS) se asigna con

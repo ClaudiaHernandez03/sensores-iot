@@ -1,6 +1,6 @@
 /**
  * @file app.js
- * @description Orquestador principal de la Práctica 5.2: Electrónica Sensorial para IoT.
+ * @description Orquestador principal de la aplicación de control sensorial IoT.
  * Integra `config.js`, `api-client.js`, `ws-client.js`, `sensor-manager.js`,
  * `orientation-engine.js`, `shake-engine.js`, `command-controller.js` y `ui.js`.
  *

@@ -1,171 +1,166 @@
-# Práctica 5.2: Electrónica Sensorial para IoT
+# Control Sensorial IoT para Teleoperación Móvil
 
-**Aplicación web móvil independiente para el control virtual de la Excavadora IoT CAT-320 mediante giroscopio (`DeviceOrientationEvent`) y acelerómetro (`DeviceMotionEvent`), comunicada con FastAPI, Amazon RDS MySQL y WebSockets (WSS) en AWS.**
+Aplicación web móvil modular para el control de un vehículo IoT mediante sensores inerciales del navegador (`DeviceOrientationEvent` y `DeviceMotionEvent`), con comunicación en tiempo real sobre HTTPS (REST) y WebSockets seguros (WSS).
 
-* **Desarrolladora:** Claudia America Hernandez Jimenez (`L21200607`)
-* **Asignatura:** Internet de las Cosas (IoT) · 2026
-* **Vehículo de pruebas:** Excavadora IoT CAT-320 (`id_vehiculo: 1`, ESP8266 — *sin hardware conectado en esta práctica*)
-* **Backend AWS:** `https://vehiculo-iot-api.duckdns.org` (Swagger: `/docs`, OpenAPI: `/openapi.json`)
-* **WebSocket AWS:** `wss://vehiculo-iot-api.duckdns.org/ws/vehiculos/1`
-* **Autenticación:** Esquema abierto sin `x-api-key`, consistente con los frontends existentes (Prácticas 4.1 y 5.1)
+* **Despliegue público:** https://claudiahernandez03.github.io/sensores-iot/
+* **Backend REST:** `https://vehiculo-iot-api.duckdns.org` (Documentación: `/docs`, OpenAPI: `/openapi.json`)
+* **Canal WebSocket:** `wss://vehiculo-iot-api.duckdns.org/ws/vehiculos/1`
 
 ---
 
-## 1. Arquitectura y Flujo
+## 1. Capacidades del Sistema
 
-La aplicación aplica separación estricta de responsabilidades (**SOLID**: SRP, OCP, DIP). Los motores de interpretación (`orientation-engine.js`, `shake-engine.js`) y el controlador de seguridad (`command-controller.js`) son **puros e independientes del DOM y de la red**.
+* **Interpretación de orientación 3D sin *gimbal lock*:** Desacoplamiento de ejes mediante cuaterniones (*Swing-Twist*) y compensación de rotación de pantalla.
+* **Detección de sacudida vertical:** Reconocimiento de elevación y descenso breve con filtrado de rotaciones rápidas y bloqueo anti-rebote.
+* **Control de seguridad determinista (FSM):** Estados `LOCAL`, `DESARMADO`, `ESPERANDO_NEUTRAL`, `ARMADO`, `ENVIANDO` y `ERROR`.
+* **Protección contra movimientos involuntarios:** Botón de habilitación mantenida (hombre muerto), postura neutral obligatoria, histéresis por eje, dominancia de eje, desarme automático por pérdida de visibilidad/señal/red y parada prioritaria (`DETENER`).
+* **Catálogo dinámico:** Resolución de `id_comando` vigente desde el backend manteniendo la trazabilidad `Gesto → Solicitud HTTP → Respuesta → Evento WSS`.
+* **Simulador local de escritorio:** Permite validar gestos en **Modo Local** sin transmitir peticiones de red.
+
+---
+
+## 2. Arquitectura y Flujo
+
+La arquitectura separa los motores matemáticos puros (`orientation-engine.js`, `shake-engine.js`) y la máquina de estados (`command-controller.js`) de la capa de red y del DOM:
 
 ```text
-Teléfono (deviceorientation / devicemotion)
+Sensores móviles (deviceorientation / devicemotion)
    │
    ▼
-sensor-manager.js (HTTPS, permisos iOS, pantalla, tara neutral, filtro EMA, eje vertical del mundo)
+sensor-manager.js (HTTPS, permisos iOS, pantalla, tara neutral, filtro EMA, vector vertical)
    ├──► orientation-engine.js (Beta, Gamma, Alpha circular, zona muerta, histéresis, conflictos)
-   └──► shake-engine.js       (Aceleración vertical + frenado 100–300 ms, bloqueo 800 ms)
+   └──► shake-engine.js       (Aceleración vertical + frenado, bloqueo anti-rebote)
            │
            ▼
 command-controller.js (FSM: LOCAL / DESARMADO / ESPERANDO_NEUTRAL / ARMADO / ENVIANDO / ERROR)
    │   ├── Habilitación mantenida + neutral obligatorio + 1 movimiento activo + STOP prioritario
    ▼
-app.js (orquestación, catálogo dinámico RDS, trazabilidad Gesto → Solicitud → HTTP → WSS)
-   ├──► api-client.js (Fetch + AbortController, GET /health, GET /comandos, POST /movimientos, POST /detener)
-   ├──► ws-client.js  (WSS nativo, reconexión exponencial, filtrado por vehículo/tipo y correlación)
-   └──► ui.js         (Bootstrap 5, teléfono 3D, brújula relativa, indicadores API/WSS/RDS, consola textContent)
+app.js (orquestación, catálogo dinámico, trazabilidad y temporización de pulsos)
+   ├──► api-client.js (Fetch + AbortController, /health, /comandos, /movimientos, /detener)
+   ├──► ws-client.js  (WSS nativo, reconexión exponencial, filtrado por vehículo y correlación)
+   └──► ui.js         (Bootstrap 5, modelo 3D CSS, brújula SVG, indicadores y consola segura)
 ```
 
 ---
 
-## 2. Árbol de Archivos
-
-```text
-practica-5-2-sensores-iot/
-├── .gitignore
-├── index.html
-├── README.md
-├── assets/
-│   ├── css/
-│   │   └── styles.css
-│   ├── icons/
-│   │   └── favicon.svg
-│   └── js/
-│       ├── config.js
-│       ├── api-client.js
-│       ├── ws-client.js
-│       ├── sensor-manager.js
-│       ├── orientation-engine.js
-│       ├── shake-engine.js
-│       ├── command-controller.js
-│       ├── ui.js
-│       └── app.js
-├── docs/
-│   └── GUIA_PRUEBAS_MOVIL.md
-└── tests/
-    ├── stage2.test.mjs
-    └── stage3_4.test.mjs
-```
-
----
-
-## 3. Tecnologías
+## 3. Tecnologías Utilizadas
 
 * **HTML5** semántico y accesible (`aria-pressed`, `aria-live`, `role="status"`, `role="log"`).
-* **CSS3** móvil-first con representación 3D del teléfono y brújula SVG relativa.
-* **Bootstrap 5.3.3** (vía CDN, sin frameworks JS adicionales).
-* **JavaScript ES6+** modular nativo (`type="module"`).
-* **Node.js `node:test`** nativo para pruebas automatizadas (cero dependencias externas).
+* **CSS3** *mobile-first* con vista única responsiva (`100dvh`), indicador 3D de orientación y brújula SVG.
+* **Bootstrap 5.3.3** (vía CDN, sin frameworks JavaScript externos).
+* **JavaScript ES6+** modular nativo (`type="module"`), sin paso de compilación ni dependencias de producción.
+* **Node.js `node:test`** y `node:assert/strict` para pruebas unitarias y de integración.
 
 ---
 
-## 4. Instalación y Ejecución Local
+## 4. Estructura del Proyecto
 
-No requiere instalar paquetes ni compilación.
+```text
+sensores-iot/
+├── .gitignore
+├── index.html                          # Punto de entrada mínimo para GitHub Pages
+├── README.md
+└── assets/
+    ├── css/
+    │   └── styles.css                  # Estilos de la interfaz responsiva
+    ├── docs/
+    │   └── mobile-testing.md           # Guía de calibración móvil y correlación WSS
+    ├── icons/
+    │   └── favicon.svg                 # Icono vectorial de la aplicación
+    ├── js/
+    │   ├── api-client.js               # Cliente HTTP REST con AbortController
+    │   ├── app.js                      # Orquestador principal
+    │   ├── command-controller.js       # Máquina de estados finitos y seguridad
+    │   ├── config.js                   # URLs, catálogo, umbrales y utilidades
+    │   ├── orientation-engine.js       # Motor puro de inclinación y giro
+    │   ├── sensor-manager.js           # Captura W3C, cuaterniones y filtrado EMA
+    │   ├── shake-engine.js             # Motor puro de sacudida vertical
+    │   ├── ui.js                       # Renderizado DOM seguro (textContent)
+    │   └── ws-client.js                # Cliente WebSocket y correlación de eventos
+    └── tests/
+        ├── sensor-unit.test.mjs        # Pruebas unitarias (45 casos)
+        └── sensor-integration.test.mjs # Pruebas de integración y estabilidad (27 casos)
+```
 
-1. Sirve la carpeta con un servidor estático local (por ejemplo, desde `practica-5-2-sensores-iot/`):
+---
+
+## 5. Requisitos
+
+* Navegador móvil moderno con soporte para `DeviceOrientationEvent` y `DeviceMotionEvent` sobre **HTTPS** (o `localhost` en desarrollo).
+* Node.js 18+ (únicamente para ejecutar la suite de pruebas automatizadas).
+* Servidor estático HTTP/HTTPS para ejecución local (por ejemplo Python 3 o cualquier servidor de archivos estáticos).
+
+---
+
+## 6. Configuración y Ejecución
+
+No requiere instalación de paquetes ni proceso de *build*.
+
+1. Servir la raíz del repositorio con un servidor estático local:
    ```powershell
    python -m http.server 8080
    ```
-2. Abre `http://localhost:8080` en el navegador (el simulador de escritorio funciona en **Modo Local** sin transmitir a AWS).
-3. Para ejecutar todas las pruebas automatizadas:
-   ```powershell
-   node --test tests/stage2.test.mjs tests/stage3_4.test.mjs
-   ```
+2. Abrir `http://localhost:8080` en el navegador. Por defecto inicia en **Modo Local** para pruebas seguras sin red.
+3. Para pruebas en teléfono móvil real sobre HTTPS, consultar la guía en [assets/docs/mobile-testing.md](assets/docs/mobile-testing.md).
 
 ---
 
-## 5. Configuración y Contratos Reales
+## 7. Configuración de Sensores Móviles
 
-Centralizados en [assets/js/config.js](assets/js/config.js):
+Los umbrales y parámetros de filtrado están centralizados en [assets/js/config.js](assets/js/config.js):
 
-* **Diagnóstico API:** `GET /health` *(solo confirma que FastAPI responde; no valida MySQL RDS)*.
-* **Catálogo dinámico RDS:** `GET /api/vehiculos/1/comandos` *(extrae `resultados[]` y actualiza los `id_comando` vigentes; si falla o falta un movimiento obligatorio, bloquea el armado en Modo Red y muestra el indicador RDS como error/parcial)*.
-* **Envío de movimientos:** `POST /api/movimientos` con `{ id_vehiculo: 1, id_comando, origen: "MOBILE_SENSOR_APP" }`.
-* **Parada prioritaria:** `POST /api/vehiculos/1/detener` con `{ origen: "MOBILE_SENSOR_APP", esperar_confirmacion_ms: 120 }`.
-* **WebSocket:** `wss://vehiculo-iot-api.duckdns.org/ws/vehiculos/1` (filtra por `id_vehiculo` y tipo de evento reconocido; correlaciona por `codigo`, `id_comando`, `origen` y `timestamp`).
+* **Orientación (`SENSOR_THRESHOLDS`):**
+  * `BETA_DEADZONE_DEG`: `10°` (avance / retroceso).
+  * `GAMMA_DEADZONE_DEG`: `10°` (giro de orugas izquierda / derecha).
+  * `ALPHA_DEADZONE_DEG`: `15°` (giro de torre / cabina).
+  * `HYSTERESIS_DEG`: `3°` | `STABILITY_MS`: `250 ms` | `NOISE_FILTER_ALPHA`: `0.25`.
+  * `AXIS_DOMINANCE_RATIO`: `1.5` | `SENSOR_LOSS_TIMEOUT_MS`: `350 ms`.
+* **Sacudida vertical (`MOBILE_SHAKE_THRESHOLDS`):**
+  * `SHAKE_SIGN`: `-1` (arriba = subir brazo, abajo = bajar brazo).
+  * `SHAKE_THRESHOLD_MS2`: `1.8 m/s²` | `SHAKE_BRAKE_THRESHOLD_MS2`: `1.5 m/s²`.
+  * `SHAKE_WINDOW_MIN_MS`: `45 ms` | `SHAKE_WINDOW_MAX_MS`: `380 ms`.
+  * `SHAKE_LOCKOUT_MS`: `1500 ms` | `SHAKE_PULSE_MS`: `1400 ms` | `SHAKE_MAX_ROTATION_DEG_S`: `260°/s`.
+* **Signos de orientación (`SENSOR_SIGNS`):** `{ beta: -1, gamma: 1, alpha: 1 }`.
 
----
+### Mapeo de Gestos y Controles
 
-## 6. Tabla de Gestos, Movimientos y Controles
-
-| Entrada / Sensor | Comando IoT | Código | Canal |
+| Entrada / Sensor | Comando | Código | Canal |
 | :--- | :--- | :---: | :--- |
-| **Beta hacia delante** | Avanzar | `9` | `POST /api/movimientos` |
-| **Beta hacia atrás** | Retroceder | `11` | `POST /api/movimientos` |
-| **Gamma izquierda / derecha** | Girar izquierda / derecha (orugas) | `2` / `4` | `POST /api/movimientos` |
-| **Alpha izquierda / derecha** | Girar torre izquierda / derecha (cabina) | `10` / `12` | `POST /api/movimientos` |
-| **Sacudida vertical arriba / abajo** | Mover brazo arriba / abajo | `1` / `3` | `POST /api/movimientos` (pulso 500 ms + `DETENER`) |
-| **Posición neutral o conflicto** | **Detener** | `0` | `POST /api/vehiculos/1/detener` |
-| **Botones táctiles** | Velocidad, Sonido, Demo, Luz | `5`, `6`, `7`, `8` | `POST /api/movimientos` (solo si está `ARMADO`) |
+| **Beta hacia delante / atrás** | Avanzar / Retroceder | `9` / `11` | `POST /api/movimientos` |
+| **Gamma izquierda / derecha** | Girar izquierda / derecha | `2` / `4` | `POST /api/movimientos` |
+| **Alpha izquierda / derecha** | Girar torre izquierda / derecha | `10` / `12` | `POST /api/movimientos` |
+| **Sacudida vertical arriba / abajo** | Mover brazo arriba / abajo | `1` / `3` | `POST /api/movimientos` (pulso + `DETENER`) |
+| **Postura neutral o conflicto** | Detener | `0` | `POST /api/vehiculos/1/detener` |
+| **Botones táctiles** | Velocidad, Sonido, Demo, Luz | `5`, `6`, `7`, `8` | `POST /api/movimientos` (solo `ARMADO`) |
 
 ---
 
-## 7. Parámetros de Sensibilidad (ajustables en `config.js`)
+## 8. Comunicación con API y WebSocket
 
-| Parámetro | Valor inicial | Propósito |
-| :--- | :---: | :--- |
-| `TRACKS_DEADZONE_DEG` | `10°` | Zona muerta para Beta y Gamma (orugas) |
-| `CABIN_DEADZONE_DEG` | `15°` | Zona muerta para Alpha (cabina/torre) |
-| `hysteresisDeg` | `2°` | Histéresis de salida en `OrientationEngine` |
-| `STABILITY_MS` | `250 ms` | Permanencia mínima antes de emitir un movimiento |
-| `SHAKE_THRESHOLD_MS2` | `5 m/s²` | Umbral mínimo de aceleración vertical y frenado |
-| `SHAKE_WINDOW_MIN_MS` / `MAX_MS` | `100–300 ms` | Ventana válida entre primera fase y frenado |
-| `SHAKE_LOCKOUT_MS` | `800 ms` | Bloqueo posterior para evitar doble conteo |
-| `SHAKE_PULSE_MS` | `500 ms` | Duración del pulso simulado del brazo / controles táctiles |
-| `SENSOR_LOSS_TIMEOUT_MS` | `350 ms` | Tolerancia antes de desarmar por pérdida de señal |
-| `NOISE_FILTER_ALPHA` | `0.35` | Factor del filtro paso bajo EMA |
+* **Diagnóstico API:** `GET /health` confirma disponibilidad del servicio FastAPI.
+* **Catálogo dinámico:** `GET /api/vehiculos/1/comandos` obtiene los `id_comando` activos desde base de datos; si falla o falta un comando requerido, el armado en Modo Red permanece bloqueado.
+* **Despacho de movimientos:** `POST /api/movimientos` con `{ id_vehiculo: 1, id_comando, origen: "MOBILE_SENSOR_APP" }`.
+* **Parada prioritaria:** `POST /api/vehiculos/1/detener` con `{ origen: "MOBILE_SENSOR_APP", esperar_confirmacion_ms: 120 }`.
+* **WebSocket:** `wss://vehiculo-iot-api.duckdns.org/ws/vehiculos/1` recibe eventos en tiempo real (`estado_inicial`, `movimiento_individual`, `detener`, `detencion_confirmada`, entre otros) y los correlaciona con la última solicitud HTTP enviada.
 
 ---
 
-## 8. Pruebas Automatizadas Ejecutadas
+## 9. Ejecución de Pruebas
 
-Ejecutadas con `node --test tests/stage2.test.mjs tests/stage3_4.test.mjs` (**61 aprobadas, 0 fallidas**):
+Ejecutar todas las pruebas automatizadas (72 pruebas en total, sin dependencias externas):
 
-* **`tests/stage2.test.mjs` (45 pruebas):** neutral, ruido en zona muerta, los 6 ejes de orientación, histéresis, conflictos, datos inválidos/nulos, cruce circular `359°/0°`, sacudida arriba/abajo, ventana `100–300 ms`, bloqueo `800 ms`, FSM completo (inicio local/desarmado, neutral obligatorio, estabilidad `250 ms`, un solo movimiento activo, `STOP` prioritario con envío en vuelo, pérdida de sensores/WSS/API, sin reproducción al reconectar, fallo de `STOP` en estado `ERROR`).
-* **`tests/stage3_4.test.mjs` (16 pruebas):** extracción y resolución dinámica del catálogo RDS (`{ resultados: [...] }`), filtrado y correlación WSS, permisos denegados iOS, contexto no HTTPS, datos nulos/atrasados, cambio de orientación de pantalla, controles táctiles (local vs. desarmado vs. armado vs. movimiento activo), fallo HTTP `503` + seguridad `textContent` sin `innerHTML`, y bloqueo del simulador en Modo Red.
+```powershell
+node --test assets/tests/sensor-unit.test.mjs assets/tests/sensor-integration.test.mjs
+```
 
----
-
-## 9. Compatibilidad Móvil y Seguridad
-
-* **HTTPS obligatorio:** Android Chrome y Safari iOS bloquean `deviceorientation` / `devicemotion` fuera de orígenes seguros (HTTPS / `localhost`). GitHub Pages provee HTTPS automáticamente.
-* **iOS 13+ (Safari):** El botón **Activar sensores** invoca `DeviceOrientationEvent.requestPermission()` y `DeviceMotionEvent.requestPermission()` directamente desde el gesto de clic del usuario.
-* **Android (Chrome/Edge):** Soporta lectura directa sobre HTTPS y normalización según `screen.orientation.angle`.
-* **Seguridad:** No almacena ni expone claves AWS/RDS ni tokens; no accede a MySQL desde el navegador; sanitiza todo texto remoto con `textContent`; abortar una petición `fetch` en cliente no garantiza cancelar la ejecución en el servidor; aceptar un HTTP `200`/`201` o recibir un evento WSS **no afirma movimiento ni detención física** del ESP8266.
+* **`assets/tests/sensor-unit.test.mjs` (45 pruebas):** Motores puros de orientación y sacudida, histéresis, conflictos, datos inválidos, cruce circular `359°/0°` y máquina de estados `CommandController`.
+* **`assets/tests/sensor-integration.test.mjs` (27 pruebas):** Resolución dinámica de catálogo, correlación WSS, permisos iOS, contexto HTTPS, rotación de pantalla, cuaterniones sin *gimbal lock*, controles táctiles, signos de brazo, pulsos y sanitización DOM.
 
 ---
 
-## 10. Limitaciones Conocidas
+## 10. Consideraciones de Seguridad
 
-1. **Verificación de signos en teléfono físico:** `SENSOR_SIGNS` (`{ beta: -1, gamma: 1, alpha: 1 }`) debe comprobarse físicamente en un teléfono real (especialmente `alpha` y `beta` en Android vs. iOS).
-2. **Sin diagnóstico RDS dedicado:** El backend solo expone `GET /health` para FastAPI; la disponibilidad de RDS se infiere consultando `GET /api/vehiculos/1/comandos`.
-3. **Acelerómetro requerido para armar:** El controlador exige señal fresca de orientación y movimiento; dispositivos sin acelerómetro no podrán armarse en Modo Red.
-4. **Watchdog de motores:** La temporización real y parada física ante caída total de red deben ejecutarse en el firmware del ESP8266.
-
----
-
-## 11. Guía de Integración Futura con CONTROL (Práctica 4.1)
-
-Para integrar este módulo sensorial en CONTROL (4.1) sin duplicar lógica ni modificar los contratos:
-
-1. Reutilizar directamente `sensor-manager.js`, `orientation-engine.js`, `shake-engine.js` y `command-controller.js` como paquete independiente.
-2. Inyectar en `CommandController` el despachador de CONTROL (`command.dispatcher.js`) mediante el callback `onDispatchCommand(cmd, isEmergency)` y compartir el catálogo ya cargado desde RDS (`setCatalog()`).
-3. Implementar en CONTROL un **selector de fuente exclusiva** (`JOYSTICK` | `VISION_5_1` | `SENSORES_5_2`) que ejecute `DETENER` prioritario y desarme la fuente saliente antes de activar la entrante.
+* **Contexto seguro obligatorio:** Los navegadores móviles restringen `deviceorientation` y `devicemotion` a orígenes HTTPS o `localhost`.
+* **Sin secretos en cliente:** El frontend no almacena credenciales, tokens privados ni conexiones directas a base de datos.
+* **Prevención XSS:** Toda actualización de consola, telemetría y mensajes remotos utiliza exclusivamente `textContent`.
+* **Confirmación física:** Una respuesta HTTP `200`/`201` o un evento WebSocket emitido por el servidor indica aceptación lógica en backend, no confirmación física de actuadores; antes de operar hardware real debe existir un *watchdog* físico en el microcontrolador.
