@@ -39,18 +39,18 @@ export const APP_CONFIG = Object.freeze({
 
   // 4. Catálogo real de comandos de la Excavadora IoT
   CATALOG: Object.freeze({
-    ARM_UP:       { id_comando: 1,  codigo: 1,  nombre: 'Mover brazo arriba',    tipo: 'mecanismo' },
-    TURN_LEFT:    { id_comando: 2,  codigo: 2,  nombre: 'Girar izquierda',       tipo: 'desplazamiento' },
-    ARM_DOWN:     { id_comando: 3,  codigo: 3,  nombre: 'Mover brazo abajo',     tipo: 'mecanismo' },
+    FORWARD:      { id_comando: 1,  codigo: 1,  nombre: 'Avanzar',               tipo: 'desplazamiento' },
+    BACKWARD:     { id_comando: 2,  codigo: 2,  nombre: 'Retroceder',            tipo: 'desplazamiento' },
+    TURN_LEFT:    { id_comando: 3,  codigo: 3,  nombre: 'Girar izquierda',       tipo: 'desplazamiento' },
     TURN_RIGHT:   { id_comando: 4,  codigo: 4,  nombre: 'Girar derecha',         tipo: 'desplazamiento' },
-    SPEED:        { id_comando: 5,  codigo: 5,  nombre: 'Velocidad',             tipo: 'auxiliar' },
-    SOUND:        { id_comando: 6,  codigo: 6,  nombre: 'Sonido',                tipo: 'mecanismo' },
-    DEMO:         { id_comando: 7,  codigo: 7,  nombre: 'Demo',                  tipo: 'secuencia' },
-    LIGHT:        { id_comando: 8,  codigo: 8,  nombre: 'Luz',                   tipo: 'mecanismo' },
-    FORWARD:      { id_comando: 9,  codigo: 9,  nombre: 'Avanzar',               tipo: 'desplazamiento' },
-    TURRET_LEFT:  { id_comando: 10, codigo: 10, nombre: 'Girar torre izquierda', tipo: 'mecanismo' },
-    BACKWARD:     { id_comando: 11, codigo: 11, nombre: 'Retroceder',            tipo: 'desplazamiento' },
-    TURRET_RIGHT: { id_comando: 12, codigo: 12, nombre: 'Girar torre derecha',   tipo: 'mecanismo' },
+    ARM_UP:       { id_comando: 5,  codigo: 5,  nombre: 'Mover brazo arriba',    tipo: 'mecanismo' },
+    ARM_DOWN:     { id_comando: 6,  codigo: 6,  nombre: 'Mover brazo abajo',     tipo: 'mecanismo' },
+    TURRET_LEFT:  { id_comando: 7,  codigo: 7,  nombre: 'Girar torre izquierda', tipo: 'mecanismo' },
+    TURRET_RIGHT: { id_comando: 8,  codigo: 8,  nombre: 'Girar torre derecha',   tipo: 'mecanismo' },
+    SPEED:        { id_comando: 9,  codigo: 9,  nombre: 'Velocidad',             tipo: 'auxiliar' },
+    LIGHT:        { id_comando: 10, codigo: 10, nombre: 'Luz',                   tipo: 'mecanismo' },
+    SOUND:        { id_comando: 11, codigo: 11, nombre: 'Sonido',                tipo: 'mecanismo' },
+    DEMO:         { id_comando: 12, codigo: 12, nombre: 'Demo',                  tipo: 'secuencia' },
     STOP:         { id_comando: 13, codigo: 0,  nombre: 'Detener',               tipo: 'seguridad' }
   }),
 
@@ -84,7 +84,7 @@ export const APP_CONFIG = Object.freeze({
 
   // 6.B Ajuste de sensibilidad vertical para elevación/bajada corta (5 a 10 cm rápidos) en teléfono real
   MOBILE_SHAKE_THRESHOLDS: Object.freeze({
-    SHAKE_SIGN: -1,                // Signo invertido respecto a rawA: arriba => Mover brazo arriba (#1); abajo => Mover brazo abajo (#3)
+    SHAKE_SIGN: -1,                // Signo invertido respecto a rawA: arriba => Mover brazo arriba (#5); abajo => Mover brazo abajo (#6)
     SHAKE_THRESHOLD_MS2: 1.8,      // Capta siempre la PRIMERA fase (impulso inicial) y no el frenado final
     SHAKE_BRAKE_THRESHOLD_MS2: 1.5,// Frenado en sentido contrario al detener el movimiento corto
     SHAKE_WINDOW_MIN_MS: 45,       // Permite frenado rápido de movimientos cortos (50-100 ms)

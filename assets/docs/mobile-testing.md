@@ -15,11 +15,11 @@
 1. Con **Modo local** activado (estado predeterminado), presiona **Activar sensores** (en iOS Safari acepta el diálogo de permiso).
 2. Sostén el teléfono en postura cómoda de reposo y presiona **Calibrar neutral**.
 3. Comprueba los gestos en pantalla sin enviar peticiones a AWS:
-   * Inclinar hacia delante (`Beta`) → `AVANZAR` (`#9`).
-   * Inclinar hacia atrás (`Beta`) → `RETROCEDER` (`#11`).
-   * Inclinar a izquierda / derecha (`Gamma`) → `GIRAR IZQUIERDA` (`#2`) / `GIRAR DERECHA` (`#4`).
-   * Girar el teléfono en plano horizontal (`Alpha`) → `GIRAR TORRE IZQUIERDA` (`#10`) / `DERECHA` (`#12`).
-   * Sacudida vertical breve hacia arriba / abajo → `MOVER BRAZO ARRIBA` (`#1`) / `ABAJO` (`#3`).
+   * Inclinar hacia delante (`Beta`) → `AVANZAR` (`#1`).
+   * Inclinar hacia atrás (`Beta`) → `RETROCEDER` (`#2`).
+   * Inclinar a izquierda / derecha (`Gamma`) → `GIRAR IZQUIERDA` (`#3`) / `GIRAR DERECHA` (`#4`).
+   * Girar el teléfono en plano horizontal (`Alpha`) → `GIRAR TORRE IZQUIERDA` (`#7`) / `DERECHA` (`#8`).
+   * Sacudida vertical breve hacia arriba / abajo → `MOVER BRAZO ARRIBA` (`#5`) / `ABAJO` (`#6`).
    * Volver a postura neutral → `DETENER` (`#0`).
 4. Si algún eje resulta invertido en tu dispositivo, ajusta únicamente `APP_CONFIG.SENSOR_SIGNS` en `assets/js/config.js`.
 

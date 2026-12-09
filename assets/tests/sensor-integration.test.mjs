@@ -120,18 +120,18 @@ function makeFakeDocument() {
 function makeRdsCatalogPayload(offset = 100) {
   return {
     resultados: [
-      { id_comando: offset + 1, codigo: 1, nombre: 'Mover brazo arriba', activo: 1 },
-      { id_comando: offset + 2, codigo: 2, nombre: 'Girar izquierda', activo: 1 },
-      { id_comando: offset + 3, codigo: 3, nombre: 'Mover brazo abajo', activo: 1 },
+      { id_comando: offset + 1, codigo: 1, nombre: 'Avanzar', activo: 1 },
+      { id_comando: offset + 2, codigo: 2, nombre: 'Retroceder', activo: 1 },
+      { id_comando: offset + 3, codigo: 3, nombre: 'Girar izquierda', activo: 1 },
       { id_comando: offset + 4, codigo: 4, nombre: 'Girar derecha', activo: 1 },
-      { id_comando: offset + 5, codigo: 5, nombre: 'Velocidad', activo: 1 },
-      { id_comando: offset + 6, codigo: 6, nombre: 'Sonido', activo: 1 },
-      { id_comando: offset + 7, codigo: 7, nombre: 'Demo', activo: 1 },
-      { id_comando: offset + 8, codigo: 8, nombre: 'Luz', activo: 1 },
-      { id_comando: offset + 9, codigo: 9, nombre: 'Avanzar', activo: 1 },
-      { id_comando: offset + 10, codigo: 10, nombre: 'Girar torre izquierda', activo: 1 },
-      { id_comando: offset + 11, codigo: 11, nombre: 'Retroceder', activo: 1 },
-      { id_comando: offset + 12, codigo: 12, nombre: 'Girar torre derecha', activo: 1 }
+      { id_comando: offset + 5, codigo: 5, nombre: 'Mover brazo arriba', activo: 1 },
+      { id_comando: offset + 6, codigo: 6, nombre: 'Mover brazo abajo', activo: 1 },
+      { id_comando: offset + 7, codigo: 7, nombre: 'Girar torre izquierda', activo: 1 },
+      { id_comando: offset + 8, codigo: 8, nombre: 'Girar torre derecha', activo: 1 },
+      { id_comando: offset + 9, codigo: 9, nombre: 'Velocidad', activo: 1 },
+      { id_comando: offset + 10, codigo: 10, nombre: 'Luz', activo: 1 },
+      { id_comando: offset + 11, codigo: 11, nombre: 'Sonido', activo: 1 },
+      { id_comando: offset + 12, codigo: 12, nombre: 'Demo', activo: 1 }
     ]
   };
 }
@@ -293,11 +293,11 @@ test('CAT-01 extractCommandList soporta { resultados: [...] } de FastAPI y arreg
 
 test('CAT-02 resolveCatalogFromRds usa id_comando dinámico, ignora inactivos y marca faltantes', () => {
   const list = [
-    { id_comando: 509, codigo: 9, nombre: 'Avanzar RDS', activo: 1 },
-    { id_comando: 511, codigo: 11, nombre: 'Retroceder', activo: 0 } // inactivo
+    { id_comando: 501, codigo: 1, nombre: 'Avanzar RDS', activo: 1 },
+    { id_comando: 502, codigo: 2, nombre: 'Retroceder', activo: 0 } // inactivo
   ];
   const resolved = resolveCatalogFromRds(list);
-  assert.equal(resolved.FORWARD.id_comando, 509);
+  assert.equal(resolved.FORWARD.id_comando, 501);
   assert.equal(resolved.FORWARD.disponible, true);
   assert.equal(resolved.BACKWARD.disponible, false);
   assert.equal(resolved.STOP.disponible, true);
@@ -315,16 +315,16 @@ test('WSS-01 classifyWsEvent filtra por tipo reconocido e id_vehiculo', () => {
 
 test('WSS-02 correlateWsEvent correlaciona por código, id_comando, origen y hora', () => {
   const req = {
-    codigo: 9,
-    id_comando: 109,
+    codigo: 1,
+    id_comando: 101,
     origen: APP_CONFIG.COMMAND_ORIGIN,
     sentAtEpochMs: Date.parse('2026-11-30T20:00:00.000Z')
   };
   const evt = {
     tipo: 'movimiento_individual',
     id_vehiculo: 1,
-    id_comando: 109,
-    codigo: 9,
+    id_comando: 101,
+    codigo: 1,
     origen: APP_CONFIG.COMMAND_ORIGIN,
     timestamp: '2026-11-30T20:00:00.120Z'
   };
@@ -452,23 +452,23 @@ test('INT-03 flujo completo: catálogo dinámico RDS -> armado -> beta adelante 
   await sm.emitRealReading(1000, { alpha: 0, beta: 0, gamma: 0 });
   assert.equal(app.controller.state, SYSTEM_STATES.ARMADO);
 
-  // Beta negativo (SENSOR_SIGNS.beta = -1) => AVANZAR (id_comando dinámico 109)
+  // Beta negativo (SENSOR_SIGNS.beta = -1) => AVANZAR (id_comando dinámico 101)
   setEpoch(Date.parse('2026-11-30T20:10:00.000Z'));
   await sm.emitRealReading(1100, { beta: -20 });
   await sm.emitRealReading(1360, { beta: -20 });
 
   const moveCalls = api.calls.filter((c) => c.path === '/api/movimientos');
   assert.equal(moveCalls.length, 1);
-  assert.equal(moveCalls[0].commandId, 109);
+  assert.equal(moveCalls[0].commandId, 101);
   assert.equal(doc.getElementById('val-http').textContent.includes('HTTP 201 Aceptado'), true);
 
   // Evento WSS correlacionado
   ws.emitEvent({
     tipo: 'movimiento_individual',
     id_vehiculo: 1,
-    id_comando: 109,
+    id_comando: 101,
     comando: 'Avanzar',
-    codigo: 9,
+    codigo: 1,
     orden_id: 500,
     origen: APP_CONFIG.COMMAND_ORIGIN,
     timestamp: '2026-11-30T20:10:00.090Z'
@@ -502,14 +502,14 @@ test('INT-04 controles táctiles: simulados en LOCAL; en RED exigen ARMADO y usa
   assert.equal(disarmedRes.ok, false);
   assert.equal(disarmedRes.reason, 'NO_ARMADO');
 
-  // En modo red armado: envía id_comando dinámico 108 (Luz)
+  // En modo red armado: envía id_comando dinámico 110 (Luz)
   await app.setEnableHeld(true);
   await sm.emitRealReading(1000, {});
   const armedRes = await app.triggerManualControl('LIGHT');
   assert.equal(armedRes.ok, true);
   const postCalls = api.calls.filter((c) => c.path === '/api/movimientos');
   assert.equal(postCalls.length, 1);
-  assert.equal(postCalls[0].commandId, 108);
+  assert.equal(postCalls[0].commandId, 110);
 
   // Segundo control táctil simultáneo rechazado (un solo movimiento activo)
   const secondRes = await app.triggerManualControl('SOUND');
@@ -613,7 +613,7 @@ test('STB-01 giro horizontal (alpha +30°) sosteniendo teléfono a beta=45° NO 
   const oe = new OrientationEngine({ signs: APP_CONFIG.SENSOR_SIGNS });
   const ev = oe.evaluate({ orientation: rel });
   assert.equal(ev.conflict, false);
-  assert.equal(ev.activeCommand.codigo, 10); // Girar torre izquierda
+  assert.equal(ev.activeCommand.codigo, 7); // Girar torre izquierda
 });
 
 test('STB-02 eje dominante evita falsos conflictos por ligera inclinación natural de la mano', () => {
@@ -621,7 +621,7 @@ test('STB-02 eje dominante evita falsos conflictos por ligera inclinación natur
   // Beta -25° (2.5x zona muerta) con ligero gamma +11° (1.1x) => domina Beta (AVANZAR)
   const dom = oe.evaluate({ orientation: { alpha: 0, beta: -25, gamma: 11 } });
   assert.equal(dom.conflict, false);
-  assert.equal(dom.activeCommand.codigo, 9);
+  assert.equal(dom.activeCommand.codigo, 1);
 
   // Dos ejes comparables (beta -15°, gamma +15°) => conflicto real => STOP
   const oe2 = new OrientationEngine({ signs: APP_CONFIG.SENSOR_SIGNS });
@@ -655,7 +655,7 @@ test('STB-03 giro extremo (> 220°/s) rechaza sacudida falsa, pero flexión natu
     rotationRateDegS: 140
   });
   assert.equal(acceptedEnd.detected, true);
-  assert.equal(acceptedEnd.activeCommand.codigo, 1);
+  assert.equal(acceptedEnd.activeCommand.codigo, 5);
 });
 
 test('STB-04 eventos puros de orientación NO re-evalúan aceleración vieja en ShakeEngine', async () => {
@@ -700,35 +700,35 @@ test('STB-05 cuaterniones sin gimbal lock al cruzar beta=90° (vertical)', () =>
 
   const oe = new OrientationEngine({ signs: APP_CONFIG.SENSOR_SIGNS });
   const ev = oe.evaluate({ orientation: rel });
-  assert.equal(ev.activeCommand.codigo, 11); // Retroceder sin salto de 180° en alpha/gamma
+  assert.equal(ev.activeCommand.codigo, 2); // Retroceder sin salto de 180° en alpha/gamma
 });
 
 test('STB-06 los 6 movimientos de orientación desde postura inclinada (beta=45°) son ortogonales', () => {
   const q0 = eulerToQuaternion(350, 45, 0, 0);
   const oe = new OrientationEngine({ signs: APP_CONFIG.SENSOR_SIGNS });
 
-  // 1. Inclinar adelante (beta relativo -20°) => Avanzar (9)
+  // 1. Inclinar adelante (beta relativo -20°) => Avanzar (1)
   const rFwd = relativeOrientation({ alpha: 350, beta: 45, gamma: 0 }, { alpha: 350, beta: 25, gamma: 0 });
   assert.deepEqual(rFwd, { alpha: 0, beta: -20, gamma: 0 });
-  assert.equal(oe.evaluate({ orientation: rFwd }).activeCommand.codigo, 9);
+  assert.equal(oe.evaluate({ orientation: rFwd }).activeCommand.codigo, 1);
   oe.reset();
 
-  // 2. Inclinar atrás (beta relativo +20°) => Retroceder (11)
+  // 2. Inclinar atrás (beta relativo +20°) => Retroceder (2)
   const rBack = relativeOrientation({ alpha: 350, beta: 45, gamma: 0 }, { alpha: 350, beta: 65, gamma: 0 });
   assert.deepEqual(rBack, { alpha: 0, beta: 20, gamma: 0 });
-  assert.equal(oe.evaluate({ orientation: rBack }).activeCommand.codigo, 11);
+  assert.equal(oe.evaluate({ orientation: rBack }).activeCommand.codigo, 2);
   oe.reset();
 
-  // 3. Giro cabina izquierda (+25° horizontal) => Torre izquierda (10)
+  // 3. Giro cabina izquierda (+25° horizontal) => Torre izquierda (7)
   const rCabL = quaternionRelativeAngles(q0, eulerToQuaternion(15, 45, 0, 0));
   assert.deepEqual(rCabL, { alpha: 25, beta: 0, gamma: 0 });
-  assert.equal(oe.evaluate({ orientation: rCabL }).activeCommand.codigo, 10);
+  assert.equal(oe.evaluate({ orientation: rCabL }).activeCommand.codigo, 7);
   oe.reset();
 
-  // 4. Giro cabina derecha (-25° horizontal) => Torre derecha (12)
+  // 4. Giro cabina derecha (-25° horizontal) => Torre derecha (8)
   const rCabR = quaternionRelativeAngles(q0, eulerToQuaternion(325, 45, 0, 0));
   assert.deepEqual(rCabR, { alpha: -25, beta: 0, gamma: 0 });
-  assert.equal(oe.evaluate({ orientation: rCabR }).activeCommand.codigo, 12);
+  assert.equal(oe.evaluate({ orientation: rCabR }).activeCommand.codigo, 8);
 });
 
 test('STB-07 gravedad estática con teléfono inclinado en beta=45° y gamma=25° da worldVertical = 0 m/s²', () => {
@@ -831,16 +831,16 @@ test('STB-10 Modo Local exige mantener habilitado, aplica estabilidad de 250 ms 
 
   // Al cumplir 250 ms estables sí muestra Avanzar
   await sm.emitRealReading(1660, { beta: -20 });
-  assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Avanzar (#9)');
+  assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Avanzar (#1)');
 
   // Volver a neutral y disparar sacudida arriba (con SHAKE_SIGN=-1: impulso -, frenado +) => retenido durante el pulso estable de 1400 ms
   await sm.emitRealReading(1700, {});
   await sm.emitRealReading(1800, { az: -3.0 });
   await sm.emitRealReading(1950, { az: 2.0 });
-  assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Mover brazo arriba (#1)');
+  assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Mover brazo arriba (#5)');
 
   await sm.emitRealReading(2700, {}); // +750 ms dentro del pulso de 1400 ms: sigue estable y visible
-  assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Mover brazo arriba (#1)');
+  assert.equal(doc.getElementById('val-command').textContent, '[LOCAL] Mover brazo arriba (#5)');
 
   // 3. Al SOLTAR el botón de habilitación: congela ejes en 0.0° y vuelve a Detener (#0) de inmediato
   await app.setEnableHeld(false);
@@ -867,22 +867,22 @@ test('STB-11 Corrección de signo de brazo: arriba => ARM_UP(#1), abajo => ARM_D
     await sm.emitRealReading(1000, {});
     assert.equal(moves().length, 0);
 
-    // 1. Movimiento hacia arriba (con SHAKE_SIGN=-1: primer impulso negativo, frenado positivo) => ARM_UP (#1)
+    // 1. Movimiento hacia arriba (con SHAKE_SIGN=-1: primer impulso negativo, frenado positivo) => ARM_UP (#5)
     setEpoch(Date.parse('2026-12-05T20:10:00.000Z'));
     setNow(1100);
     await sm.emitRealReading(1100, { az: -3.0 });
     setNow(1220);
     await sm.emitRealReading(1220, { az: 2.0 });
     assert.equal(moves().length, 1);
-    assert.equal(moves()[0].commandId, 101);
-    assert.equal(doc.getElementById('val-request').textContent.includes('id:101, cod:1'), true);
+    assert.equal(moves()[0].commandId, 105);
+    assert.equal(doc.getElementById('val-request').textContent.includes('id:105, cod:5'), true);
 
     // Simular evento WebSocket recibido y correlacionado para ARM_UP
     ws.emitEvent({
       tipo: 'movimiento_individual',
       id_vehiculo: 1,
-      id_comando: 101,
-      codigo: 1,
+      id_comando: 105,
+      codigo: 5,
       comando: 'Mover brazo arriba',
       orden_id: 601,
       origen: APP_CONFIG.COMMAND_ORIGIN,
@@ -906,21 +906,21 @@ test('STB-11 Corrección de signo de brazo: arriba => ARM_UP(#1), abajo => ARM_D
     // Neutral tras pulso
     await sm.emitRealReading(2900, {});
 
-    // 2. Movimiento hacia abajo (con SHAKE_SIGN=-1: primer impulso positivo, frenado negativo) => ARM_DOWN (#3)
+    // 2. Movimiento hacia abajo (con SHAKE_SIGN=-1: primer impulso positivo, frenado negativo) => ARM_DOWN (#6)
     setEpoch(Date.parse('2026-12-05T20:10:03.000Z'));
     setNow(3000);
     await sm.emitRealReading(3000, { az: 3.0 });
     setNow(3120);
     await sm.emitRealReading(3120, { az: -2.0 });
     assert.equal(moves().length, 2);
-    assert.equal(moves()[1].commandId, 103);
-    assert.equal(doc.getElementById('val-request').textContent.includes('id:103, cod:3'), true);
+    assert.equal(moves()[1].commandId, 106);
+    assert.equal(doc.getElementById('val-request').textContent.includes('id:106, cod:6'), true);
 
     ws.emitEvent({
       tipo: 'movimiento_individual',
       id_vehiculo: 1,
-      id_comando: 103,
-      codigo: 3,
+      id_comando: 106,
+      codigo: 6,
       comando: 'Mover brazo abajo',
       orden_id: 602,
       origen: APP_CONFIG.COMMAND_ORIGIN,

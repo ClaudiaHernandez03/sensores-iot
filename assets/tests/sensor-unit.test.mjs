@@ -34,37 +34,37 @@ test('OR-02 ruido dentro de zona muerta (±9° orugas, ±14° cabina) => NEUTRAL
   }
 });
 
-test('OR-03 beta adelante/atrás => AVANZAR(9) / RETROCEDER(11)', () => {
+test('OR-03 beta adelante/atrás => AVANZAR(1) / RETROCEDER(2)', () => {
   const o = new OrientationEngine();
-  assert.equal(ori(o, { beta: 12 }).activeCommand.codigo, 9);
+  assert.equal(ori(o, { beta: 12 }).activeCommand.codigo, 1);
   assert.equal(ori(o, { beta: 0 }).isNeutral, true);
-  assert.equal(ori(o, { beta: -12 }).activeCommand.codigo, 11);
+  assert.equal(ori(o, { beta: -12 }).activeCommand.codigo, 2);
 });
 
-test('OR-04 gamma derecha/izquierda => GIRAR DERECHA(4) / IZQUIERDA(2)', () => {
+test('OR-04 gamma derecha/izquierda => GIRAR DERECHA(4) / IZQUIERDA(3)', () => {
   const o = new OrientationEngine();
   assert.equal(ori(o, { gamma: 12 }).activeCommand.codigo, 4);
   ori(o, {});
-  assert.equal(ori(o, { gamma: -12 }).activeCommand.codigo, 2);
+  assert.equal(ori(o, { gamma: -12 }).activeCommand.codigo, 3);
 });
 
-test('OR-05 alpha cabina => TORRE IZQ(10) / DER(12), umbral 15°', () => {
+test('OR-05 alpha cabina => TORRE IZQ(7) / DER(8), umbral 15°', () => {
   const o = new OrientationEngine();
-  assert.equal(ori(o, { alpha: 16 }).activeCommand.codigo, 10);
+  assert.equal(ori(o, { alpha: 16 }).activeCommand.codigo, 7);
   ori(o, {});
-  assert.equal(ori(o, { alpha: -16 }).activeCommand.codigo, 12);
+  assert.equal(ori(o, { alpha: -16 }).activeCommand.codigo, 8);
 });
 
 test('OR-06 el umbral exacto (10°) activa el eje', () => {
-  assert.equal(ori(new OrientationEngine(), { beta: 10 }).activeCommand.codigo, 9);
+  assert.equal(ori(new OrientationEngine(), { beta: 10 }).activeCommand.codigo, 1);
 });
 
 test('OR-07 histéresis: entra a 10°, mantiene a 9°, sale bajo 8°; 9.5° no activa desde neutral', () => {
   const o = new OrientationEngine();
   assert.equal(ori(o, { beta: 9.5 }).isNeutral, true);
-  assert.equal(ori(o, { beta: 10.5 }).activeCommand.codigo, 9);
-  assert.equal(ori(o, { beta: 9 }).activeCommand.codigo, 9);
-  assert.equal(ori(o, { beta: 8.1 }).activeCommand.codigo, 9);
+  assert.equal(ori(o, { beta: 10.5 }).activeCommand.codigo, 1);
+  assert.equal(ori(o, { beta: 9 }).activeCommand.codigo, 1);
+  assert.equal(ori(o, { beta: 8.1 }).activeCommand.codigo, 1);
   assert.equal(ori(o, { beta: 7.9 }).isNeutral, true);
   assert.equal(updateDirection(1, -10, 10, 2), -1);
 });
@@ -107,12 +107,12 @@ test('OR-11 cruce circular 359°/0°: neutral 350°, alpha 5° => +15° => TORRE
 
   sm.injectSimulatedReading({ alpha: 5, beta: 0, gamma: 0 });
   assert.equal(got.orientation.alpha, 15);
-  assert.equal(o.evaluate({ orientation: got.orientation }).activeCommand.codigo, 10);
+  assert.equal(o.evaluate({ orientation: got.orientation }).activeCommand.codigo, 7);
 
   // +14° con el eje ya activo: la histéresis (salida < 13°) lo mantiene
   sm.injectSimulatedReading({ alpha: 4, beta: 0, gamma: 0 });
   assert.equal(got.orientation.alpha, 14);
-  assert.equal(o.evaluate({ orientation: got.orientation }).activeCommand.codigo, 10);
+  assert.equal(o.evaluate({ orientation: got.orientation }).activeCommand.codigo, 7);
 
   // +12° (< 13°) => sale a neutral
   sm.injectSimulatedReading({ alpha: 2, beta: 0, gamma: 0 });
@@ -136,23 +136,23 @@ test('OR-12 el catálogo es inyectable (ids resueltos desde RDS)', () => {
 
 const sh = (e, az, t, extra = {}) => e.evaluate({ acceleration: { worldVertical: az }, nowMs: t, ...extra });
 
-test('SH-01 sacudida hacia ARRIBA (+, luego frenado −) => BRAZO ARRIBA(1) una sola vez', () => {
+test('SH-01 sacudida hacia ARRIBA (+, luego frenado −) => BRAZO ARRIBA(5) una sola vez', () => {
   const e = new ShakeEngine();
   assert.equal(sh(e, 7, 0).recognizing, true);
   assert.equal(sh(e, 7, 50).detected, false);
   const r = sh(e, -7, 120);
   assert.equal(r.detected, true);
   assert.equal(r.direction, 'UP');
-  assert.equal(r.activeCommand.codigo, 1);
+  assert.equal(r.activeCommand.codigo, 5);
   assert.equal(r.recognizing, false);
 });
 
-test('SH-02 sacudida hacia ABAJO (−, luego +) => BRAZO ABAJO(3)', () => {
+test('SH-02 sacudida hacia ABAJO (−, luego +) => BRAZO ABAJO(6)', () => {
   const e = new ShakeEngine();
   sh(e, -7, 0);
   const r = sh(e, 7, 150);
   assert.equal(r.detected, true);
-  assert.equal(r.activeCommand.codigo, 3);
+  assert.equal(r.activeCommand.codigo, 6);
   assert.equal(r.direction, 'DOWN');
 });
 
@@ -292,16 +292,16 @@ test('CT-04 estabilidad 250 ms: 200 ms no envía; 250 ms envía AVANZAR una sola
   await hold(rig, 50, 250, { beta: 20 }); // candidato desde t=50
   assert.deepEqual(rig.calls, []);
   await rig.tick(300, { beta: 20 });
-  assert.deepEqual(rig.codes(), [9]);
+  assert.deepEqual(rig.codes(), [1]);
   await hold(rig, 350, 2000, { beta: 20 });
-  assert.deepEqual(rig.codes(), [9]);
+  assert.deepEqual(rig.codes(), [1]);
 });
 
 test('CT-05 neutral => STOP inmediato y una sola vez', async () => {
   const rig = await armedRig();
   await hold(rig, 50, 400, { beta: 20 });
   await hold(rig, 450, 1000, {});
-  assert.deepEqual(rig.codes(), [9, 0]);
+  assert.deepEqual(rig.codes(), [1, 0]);
   assert.equal(rig.calls[1].emergency, true);
   assert.equal(rig.ctrl.activeMovement, null);
 });
@@ -310,22 +310,22 @@ test('CT-06 conflicto de gestos => STOP', async () => {
   const rig = await armedRig();
   await hold(rig, 50, 400, { beta: 20 });
   await rig.tick(450, { beta: 20, gamma: 20 });
-  assert.deepEqual(rig.codes(), [9, 0]);
+  assert.deepEqual(rig.codes(), [1, 0]);
 });
 
 test('CT-07 un solo movimiento activo: AVANZAR -> RETROCEDER pasa por STOP', async () => {
   const rig = await armedRig();
   await hold(rig, 50, 400, { beta: 20 });
   await hold(rig, 450, 900, { beta: -20 });
-  assert.deepEqual(rig.codes(), [9, 0, 11]);
-  assert.equal(rig.ctrl.activeMovement.codigo, 11);
+  assert.deepEqual(rig.codes(), [1, 0, 2]);
+  assert.equal(rig.ctrl.activeMovement.codigo, 2);
 });
 
 test('CT-08 soltar habilitación desarma y solicita STOP; luego requiere nueva pulsación', async () => {
   const rig = await armedRig();
   await hold(rig, 50, 400, { beta: 20 });
   await rig.ctrl.setEnableHeld(false);
-  assert.deepEqual(rig.codes(), [9, 0]);
+  assert.deepEqual(rig.codes(), [1, 0]);
   assert.equal(rig.ctrl.state, SYSTEM_STATES.DESARMADO);
   assert.equal(await rig.ctrl.setEnableHeld(true), true);
   assert.equal(rig.ctrl.state, SYSTEM_STATES.ESPERANDO_NEUTRAL);
@@ -398,24 +398,24 @@ test('CT-16 sacudida: BRAZO ARRIBA, orientación suspendida durante el pulso, ST
   await rig.tick(100, { az: 7 });
   await rig.tick(150, { az: 7 });
   await rig.tick(220, { az: -7 }); // detecta, pulso hasta 720
-  assert.deepEqual(rig.codes(), [1]);
+  assert.deepEqual(rig.codes(), [5]);
   await hold(rig, 250, 700, { beta: 20 });      // orientación suspendida
-  assert.deepEqual(rig.codes(), [1]);
+  assert.deepEqual(rig.codes(), [5]);
   await rig.tick(750, { beta: 20 });            // fin del pulso => STOP
-  assert.deepEqual(rig.codes(), [1, 0]);
+  assert.deepEqual(rig.codes(), [5, 0]);
   await hold(rig, 800, 1200, { beta: 20 });     // sigue inclinado: sin neutral no hay movimiento
-  assert.deepEqual(rig.codes(), [1, 0]);
+  assert.deepEqual(rig.codes(), [5, 0]);
   await rig.tick(1250, {});                     // neutral
   await hold(rig, 1300, 1700, { beta: 20 });
-  assert.deepEqual(rig.codes(), [1, 0, 9]);
+  assert.deepEqual(rig.codes(), [5, 0, 1]);
 });
 
 test('CT-17 sacudida en reconocimiento con movimiento activo => STOP inmediato', async () => {
   const rig = await armedRig();
   await hold(rig, 50, 400, { beta: 20 });
-  assert.deepEqual(rig.codes(), [9]);
+  assert.deepEqual(rig.codes(), [1]);
   await rig.tick(450, { beta: 20, az: 7 });
-  assert.deepEqual(rig.codes(), [9, 0]);
+  assert.deepEqual(rig.codes(), [1, 0]);
 });
 
 test('CT-18 sacudida: un solo comando por gesto (rebote bloqueado)', async () => {
@@ -425,47 +425,47 @@ test('CT-18 sacudida: un solo comando por gesto (rebote bloqueado)', async () =>
   await rig.tick(300, { az: 7 });
   await rig.tick(400, { az: -7 });
   await rig.tick(800, {});
-  const brazo = rig.codes().filter((c) => c === 1 || c === 3);
-  assert.deepEqual(brazo, [1]);
+  const brazo = rig.codes().filter((c) => c === 5 || c === 6);
+  assert.deepEqual(brazo, [5]);
 });
 
 test('CT-19 STOP prioritario con movimiento en vuelo: no espera y reenvía STOP al confirmarse', async () => {
   let release;
   const pending = new Promise((res) => { release = res; });
-  const rig = await armedRig({ handler: (cmd) => (cmd.codigo === 9 ? pending : true) });
+  const rig = await armedRig({ handler: (cmd) => (cmd.codigo === 1 ? pending : true) });
   await hold(rig, 50, 250, { beta: 20 });
   const inFlight = rig.tick(300, { beta: 20 });   // movimiento queda pendiente
   await new Promise((r) => setImmediate(r));
-  assert.deepEqual(rig.codes(), [9]);
+  assert.deepEqual(rig.codes(), [1]);
   await rig.ctrl.triggerEmergencyStop('PRUEBA');
-  assert.deepEqual(rig.codes(), [9, 0]);          // STOP no esperó al movimiento
+  assert.deepEqual(rig.codes(), [1, 0]);          // STOP no esperó al movimiento
   release(true);
   await inFlight;
-  assert.deepEqual(rig.codes(), [9, 0, 0]);       // re-STOP de seguridad
+  assert.deepEqual(rig.codes(), [1, 0, 0]);       // re-STOP de seguridad
   assert.equal(rig.ctrl.activeMovement, null);
 });
 
 test('CT-20 sin ráfagas: con un envío en curso no se despacha otro movimiento', async () => {
   let release;
   const pending = new Promise((res) => { release = res; });
-  const rig = await armedRig({ handler: (cmd) => (cmd.codigo === 9 ? pending : true) });
+  const rig = await armedRig({ handler: (cmd) => (cmd.codigo === 1 ? pending : true) });
   await hold(rig, 50, 250, { beta: 20 });
   const inFlight = rig.tick(300, { beta: 20 });
   await new Promise((r) => setImmediate(r));
   await rig.tick(350, { beta: 20 });
   await rig.tick(900, { beta: 20 });
-  assert.deepEqual(rig.codes(), [9]);
+  assert.deepEqual(rig.codes(), [1]);
   release(true);
   await inFlight;
 });
 
 test('CT-21 fallo HTTP del movimiento => desarma, solicita STOP y no reintenta en ráfaga', async () => {
-  const rig = await armedRig({ handler: (cmd) => cmd.codigo !== 9 });
+  const rig = await armedRig({ handler: (cmd) => cmd.codigo !== 1 });
   await hold(rig, 50, 300, { beta: 20 });
   assert.equal(rig.ctrl.state, SYSTEM_STATES.DESARMADO);
-  assert.deepEqual(rig.codes(), [9, 0]);
+  assert.deepEqual(rig.codes(), [1, 0]);
   await hold(rig, 350, 3000, { beta: 20 });
-  assert.deepEqual(rig.codes(), [9, 0]);
+  assert.deepEqual(rig.codes(), [1, 0]);
 });
 
 test('CT-22 fallo del STOP => estado ERROR visible (no se oculta ni simula éxito)', async () => {
@@ -487,7 +487,7 @@ test('CT-24 volver a modo local con el sistema armado solicita STOP antes de cam
   const rig = await armedRig();
   await hold(rig, 50, 400, { beta: 20 });
   await rig.ctrl.setLocalMode(true);
-  assert.deepEqual(rig.codes(), [9, 0]);
+  assert.deepEqual(rig.codes(), [1, 0]);
   assert.equal(rig.ctrl.state, SYSTEM_STATES.LOCAL);
   assert.equal(rig.ctrl.isLocalMode, true);
 });

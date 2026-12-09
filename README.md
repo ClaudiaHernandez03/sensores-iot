@@ -126,12 +126,12 @@ Los umbrales y parámetros de filtrado están centralizados en [assets/js/config
 
 | Entrada / Sensor | Comando | Código | Canal |
 | :--- | :--- | :---: | :--- |
-| **Beta hacia delante / atrás** | Avanzar / Retroceder | `9` / `11` | `POST /api/movimientos` |
-| **Gamma izquierda / derecha** | Girar izquierda / derecha | `2` / `4` | `POST /api/movimientos` |
-| **Alpha izquierda / derecha** | Girar torre izquierda / derecha | `10` / `12` | `POST /api/movimientos` |
-| **Sacudida vertical arriba / abajo** | Mover brazo arriba / abajo | `1` / `3` | `POST /api/movimientos` (pulso + `DETENER`) |
+| **Beta hacia delante / atrás** | Avanzar / Retroceder | `1` / `2` | `POST /api/movimientos` |
+| **Gamma izquierda / derecha** | Girar izquierda / derecha | `3` / `4` | `POST /api/movimientos` |
+| **Alpha izquierda / derecha** | Girar torre izquierda / derecha | `7` / `8` | `POST /api/movimientos` |
+| **Sacudida vertical arriba / abajo** | Mover brazo arriba / abajo | `5` / `6` | `POST /api/movimientos` (pulso + `DETENER`) |
 | **Postura neutral o conflicto** | Detener | `0` | `POST /api/vehiculos/1/detener` |
-| **Botones táctiles** | Velocidad, Sonido, Demo, Luz | `5`, `6`, `7`, `8` | `POST /api/movimientos` (solo `ARMADO`) |
+| **Botones táctiles** | Velocidad, Luz, Sonido, Demo | `9`, `10`, `11`, `12` | `POST /api/movimientos` (solo `ARMADO`) |
 
 ---
 
